@@ -101,7 +101,8 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
    |---|---|---|
    | `DATABASE_URL` | `postgresql://neondb_owner:npg_xxxx@ep-....neon.tech/neondb?sslmode=require` | Connection string Neon Anda |
    | `AUTO_MIGRATE` | `true` | Menjalankan migrasi database otomatis saat container start |
-   | `TIXORA_ENV` | `production` | Memastikan mode produksi dan mematikan simulasi |\n   | `APP_TIMEZONE` | `Asia/Jakarta` | Zona waktu aplikasi dan sesi PostgreSQL |
+   | `TIXORA_ENV` | `production` | Memastikan mode produksi dan mematikan simulasi |
+   | `APP_TIMEZONE` | `Asia/Jakarta` | Zona waktu aplikasi dan sesi PostgreSQL |
    | `TIXORA_QR_SECRET` | Secret acak unik minimal 32 karakter | Kunci HMAC QR; wajib dan jangan commit ke Git |
    | `TIXORA_PUBLIC_URL` | `https://tixora-xxxx.b4a.run` | URL publik HTTPS kanonis untuk QR e-ticket; wajib |
    | `TIXORA_PAYMENT_SANDBOX` | `false` | Simulasi pembayaran harus nonaktif di production |
@@ -125,14 +126,9 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
 
 ---
 
-## 👥 Akun Demo Bawaan
+## Akun seed untuk development
 
-| Peran | Email | Kata Sandi |
-|---|---|---|
-| **Admin Kampus** | `admin@tixora.ac.id` | `password123` |
-| **Event Owner** | `hmti@polinema.ac.id` | `password123` |
-| **Peserta** | `alyarahma@gmail.com` | `password123` |
-
+Migration 001 memuat data seed untuk kebutuhan development/demo. Kredensial seed tidak dicantumkan di dokumentasi. Periksa akun yang dibuat pada database development, ganti password sebelum demo, dan nonaktifkan/hapus akun seed yang tidak diperlukan sebelum production.
 
 ---
 
@@ -140,14 +136,14 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
 
 - `api/config/database.local.php` dan `api/config/qr_secret.key` **tidak ikut** ke image/zip dan sudah di `.gitignore`. Di server semua konfigurasi dibaca dari environment variable.
 - Jika password database lokal pernah ikut ter-commit/terbagikan, **ganti password-nya**.
-- Akun demo (`password123`) berasal dari seed migrasi 001. Setelah demo/presentasi, ubah atau hapus akun tersebut.
+- Data akun seed berasal dari migration 001; verifikasi dan rotasi kredensial seed sebelum production. Jangan gunakan akun seed sebagai akun operasional.
 - Migrasi tercatat di tabel `schema_migrations`, jadi tidak diulang di setiap restart. `000_reset_dev.sql` tidak pernah dijalankan otomatis.
 
 ---
 
 ## ✉️ Pengaturan Email (SMTP) untuk Lupa Kata Sandi
 
-Server container (Back4App) tidak memiliki mail server, jadi TIXORA mengirim email lewat **SMTP**. Tambahkan environment variable berikut di dashboard Back4App (atau di file `.env` untuk lokal):
+Server container (Back4App) tidak memiliki mail server, jadi TIXORA mengirim email lewat **SMTP**. Tambahkan environment variable berikut di dashboard Back4App, Docker Compose `.env`, atau environment proses native PHP:
 
 | Variable | Contoh | Keterangan |
 |---|---|---|
@@ -190,3 +186,34 @@ Jika gagal, pesan error SMTP akan tampil di terminal dan tercatat di log server 
 - Migration bernomor TIXORA bersifat forward-only pada runner. Jangan mengedit migration yang sudah tercatat pada `schema_migrations`; untuk koreksi buat migration baru. Jika migration gagal, container kini berhenti saat `AUTO_MIGRATE=true`; periksa log, kondisi schema, dan `schema_migrations`, lalu pulihkan/rekonsiliasi pada database testing sebelum retry.
 - Rollback aplikasi dilakukan dengan mengembalikan deployment ke image/tag Docker sebelumnya yang immutable. Rollback image tidak otomatis membatalkan perubahan schema; migration baru harus kompatibel ke belakang atau memerlukan migration kompensasi yang dirancang terpisah.
 - Rotasi `TIXORA_QR_SECRET` akan membuat signature QR lama tidak valid. Koordinasikan rotasi dengan penerbitan ulang tiket atau siapkan mekanisme multi-key sebelum mengganti secret aktif. Jangan menghapus secret lama sampai strategi tiket lama selesai.
+
+---
+
+## P2: Migration, pagination, cache aset, audit dan dokumentasi
+
+Source code P2 menambahkan migration bernomor `017` sampai `019`:
+
+- `017_account_application_audit_and_query_indexes.sql`: histori keputusan akun penyelenggara, unique index email case-insensitive (migration akan berhenti jika ada duplikasi lama), dan composite indexes untuk query queue/participant/payment.
+- `018_rundown_committee_snapshot.sql`: snapshot nama PIC pada rundown agar tetap terlihat saat anggota panitia dihapus.
+- `019_event_owner_operation_audit.sql`: audit aktivitas create/update/delete panitia, create rundown, dan create RAB.
+
+Migration runner tetap menjalankan file secara berurutan. Sebelum production deploy:
+
+1. Ambil backup database dan verifikasi restore pada environment terpisah.
+2. Periksa `schema_migrations` serta data email lama yang duplikat jika dibandingkan tanpa case sensitivity. Jika migration 017 berhenti karena duplicate email, rekonsiliasi akun secara manual; jangan menghapus akun otomatis.
+3. Jalankan `php bin/migrate.php` pada staging terlebih dahulu.
+4. Uji onboarding akun, pagination, CRUD panitia, rundown, RAB, peserta, scanner, dan notifikasi pada staging.
+5. Pastikan `assets/uploads/` writable oleh Apache dan `mod_headers` aktif. File image memakai cache publik karena URL upload dibuat acak.
+6. Periksa log aplikasi dan response header `X-Request-ID` ketika investigasi request lambat/error.
+
+Rollback P2 tidak dilakukan dengan menjalankan migration down otomatis. Migration P2 bersifat additive; rollback aplikasi sebaiknya dilakukan dengan mengembalikan source code sambil mempertahankan tabel/kolom/index tambahan sampai dipastikan tidak dipakai. Penghapusan schema P2 hanya boleh dilakukan lewat rencana DBA setelah backup dan pemeriksaan data.
+
+Detail arsitektur, ERD, endpoint, environment, testing, dan panduan tim tersedia di folder [`docs/`](docs/README.md).
+
+### Production checklist tambahan
+
+- Reset password akun demo dan nonaktifkan akun demo yang tidak diperlukan.
+- Set `TIXORA_ENV=production`, `TIXORA_QR_SECRET` unik/stabil minimal 32 karakter, `TIXORA_PUBLIC_URL` HTTPS kanonis, `TIXORA_PAYMENT_SANDBOX=false`, dan `APP_TIMEZONE=Asia/Jakarta`.
+- SMTP harus diuji terpisah jika fitur email akan digunakan; tanpa SMTP, email tidak terkirim.
+- Payment gateway live/webhook belum tersedia; jangan menganggap payment sandbox sebagai pembayaran production.
+- Review `EXPLAIN (ANALYZE, BUFFERS)` pada dataset staging sebelum menyatakan indeks/query P2 telah meningkatkan performa.

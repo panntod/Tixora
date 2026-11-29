@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div>
                             <label class="field-label tx-style-113f846dc6" for="kontak">Kontak yang bisa dihubungi</label>
                             <input type="tel" id="kontak" name="kontak" class="input" placeholder="+62" required
-                                inputmode="tel" maxlength="25" pattern="[0-9+\-\s]{9,25}"
+                                inputmode="tel" maxlength="25" pattern="[0-9+().\- ]{9,25}"
                                 title="Nomor WhatsApp Indonesia, contoh: +62 897-9777-9879"
                                 value="<?= htmlspecialchars($_POST['kontak'] ?? '') ?>">
                         </div>

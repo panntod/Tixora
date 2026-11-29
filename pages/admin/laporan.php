@@ -74,15 +74,29 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     };
 
     $stmt = $db->prepare("
-        SELECT e.judul_event, e.kategori, e.tanggal_mulai, e.status_verifikasi,
-               u.nama AS owner_nama,
-               (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') AS pendaftar,
-               (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_kehadiran = TRUE AND t.status_tiket != 'BATAL') AS hadir,
-               COALESCE((SELECT SUM(rencana) FROM rab_details WHERE event_id = e.id), 0) AS rab
-        FROM events e
-        JOIN users u ON e.owner_id = u.id
-        WHERE 1=1 {$dateFilter}
-        ORDER BY e.created_at DESC
+        WITH filtered_events AS (
+            SELECT e.id, e.judul_event, e.kategori, e.tanggal_mulai, e.status_verifikasi,
+                   e.created_at, u.nama AS owner_nama
+            FROM events e JOIN users u ON e.owner_id = u.id
+            WHERE 1=1 {$dateFilter}
+        ), ticket_summary AS (
+            SELECT t.event_id,
+                   COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL') AS pendaftar,
+                   COUNT(*) FILTER (WHERE t.status_kehadiran IS TRUE AND t.status_tiket <> 'BATAL') AS hadir
+            FROM tickets t JOIN filtered_events fe ON fe.id = t.event_id
+            GROUP BY t.event_id
+        ), rab_summary AS (
+            SELECT r.event_id, COALESCE(SUM(r.rencana), 0) AS rab
+            FROM rab_details r JOIN filtered_events fe ON fe.id = r.event_id
+            GROUP BY r.event_id
+        )
+        SELECT fe.judul_event, fe.kategori, fe.tanggal_mulai, fe.status_verifikasi,
+               fe.owner_nama, COALESCE(ts.pendaftar, 0) AS pendaftar,
+               COALESCE(ts.hadir, 0) AS hadir, COALESCE(rs.rab, 0) AS rab
+        FROM filtered_events fe
+        LEFT JOIN ticket_summary ts ON ts.event_id = fe.id
+        LEFT JOIN rab_summary rs ON rs.event_id = fe.id
+        ORDER BY fe.created_at DESC, fe.id DESC
     ");
     $stmt->execute($dateParams);
     while ($row = $stmt->fetch()) {

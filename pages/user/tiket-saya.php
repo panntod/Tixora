@@ -53,30 +53,66 @@ if (isset($_GET['dibatalkan'])) {
 }
 
 
-$stmt = $db->prepare("
-    SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota,
-           (SELECT p.order_id FROM payments p WHERE p.ticket_id = t.id AND p.status = 'MENUNGGU'
-            ORDER BY p.created_at DESC LIMIT 1) AS order_menunggu
-    FROM tickets t 
-    JOIN events e ON t.event_id = e.id 
-    WHERE t.user_id = :user_id 
-    ORDER BY t.created_at DESC
-");
-$stmt->execute(['user_id' => $currentUser['id']]);
-$allTickets = $stmt->fetchAll();
+$now = date('Y-m-d H:i:s');
+$countsStmt = $db->prepare("SELECT COUNT(*) AS semua,
+        COUNT(*) FILTER (WHERE t.status_tiket = 'BATAL') AS cancelled,
+        COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL' AND (t.status_kehadiran IS TRUE OR e.tanggal_mulai < :now_completed)) AS completed,
+        COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL' AND t.status_kehadiran IS NOT TRUE AND e.tanggal_mulai >= :now_upcoming) AS upcoming
+    FROM tickets t JOIN events e ON e.id = t.event_id
+    WHERE t.user_id = :user_id");
+$countsStmt->execute(['now_completed' => $now, 'now_upcoming' => $now, 'user_id' => $currentUser['id']]);
+$countRow = $countsStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$counts = [
+    'all' => (int) ($countRow['semua'] ?? 0),
+    'upcoming' => (int) ($countRow['upcoming'] ?? 0),
+    'completed' => (int) ($countRow['completed'] ?? 0),
+    'cancelled' => (int) ($countRow['cancelled'] ?? 0),
+];
+$filter = (string) ($_GET['filter'] ?? 'upcoming');
+if (!array_key_exists($filter, $counts)) { $filter = 'upcoming'; }
+$where = ['t.user_id = :user_id'];
+$params = ['user_id' => $currentUser['id']];
+if ($filter === 'cancelled') {
+    $where[] = "t.status_tiket = 'BATAL'";
+} elseif ($filter === 'completed') {
+    $where[] = "t.status_tiket <> 'BATAL' AND (t.status_kehadiran IS TRUE OR e.tanggal_mulai < :now)";
+    $params['now'] = $now;
+} elseif ($filter === 'upcoming') {
+    $where[] = "t.status_tiket <> 'BATAL' AND t.status_kehadiran IS NOT TRUE AND e.tanggal_mulai >= :now";
+    $params['now'] = $now;
+}
+$perPage = 12;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$totalFiltered = $counts[$filter];
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+$whereSql = implode(' AND ', $where);
+$stmt = $db->prepare("SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota,
+        p.order_id AS order_menunggu
+    FROM tickets t
+    JOIN events e ON t.event_id = e.id
+    LEFT JOIN LATERAL (
+        SELECT order_id FROM payments p
+        WHERE p.ticket_id = t.id AND p.status = 'MENUNGGU'
+        ORDER BY p.created_at DESC, p.id DESC LIMIT 1
+    ) p ON TRUE
+    WHERE {$whereSql}
+    ORDER BY t.created_at DESC, t.id DESC
+    LIMIT {$perPage} OFFSET {$offset}");
+$stmt->execute($params);
+$allTickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $upcoming = [];
 $completed = [];
 $cancelled = [];
-
-$now = date('Y-m-d H:i:s');
-foreach ($allTickets as $t) {
-    if ($t['status_tiket'] === 'BATAL') {
-        $cancelled[] = $t;
-    } elseif ($t['status_kehadiran'] || $t['tanggal_mulai'] < $now) {
-        $completed[] = $t;
+foreach ($allTickets as $ticket) {
+    if ($ticket['status_tiket'] === 'BATAL') {
+        $cancelled[] = $ticket;
+    } elseif (AuthHelper::isDatabaseBooleanTrue($ticket['status_kehadiran'] ?? false) || $ticket['tanggal_mulai'] < $now) {
+        $completed[] = $ticket;
     } else {
-        $upcoming[] = $t;
+        $upcoming[] = $ticket;
     }
 }
 ?>
@@ -88,23 +124,6 @@ foreach ($allTickets as $t) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TIXORA — Tiket Saya</title>
     <link rel="stylesheet" href="<?= BASE_URL ?>/user/styles.css">
-    <script>
-        function filterTickets(tab, btn) {
-            document.querySelectorAll('.tab').forEach(b => b.classList.remove('tab-active'));
-            btn.classList.add('tab-active');
-
-            const up = document.getElementById('sec-upcoming');
-            const comp = document.getElementById('sec-completed');
-            const canc = document.getElementById('sec-cancelled');
-
-            if (tab === 'all' || tab === 'upcoming') up.style.display = 'block';
-            else up.style.display = 'none';
-            if (tab === 'all' || tab === 'completed') comp.style.display = 'block';
-            else comp.style.display = 'none';
-            if (tab === 'all' || tab === 'cancelled') canc.style.display = 'block';
-            else canc.style.display = 'none';
-        }
-    </script>
 </head>
 
 <body>
@@ -115,14 +134,13 @@ foreach ($allTickets as $t) {
             <h1 class="page-title tx-style-49f14f8f83">Tiket Saya</h1>
 
             <div class="tabs">
-                <span class="tab tab-active" onclick="filterTickets('upcoming', this)">Akan datang
-                    (<?= count($upcoming) ?>)</span>
-                <span class="tab" onclick="filterTickets('completed', this)">Selesai (<?= count($completed) ?>)</span>
-                <span class="tab" onclick="filterTickets('cancelled', this)">Dibatalkan
-                    (<?= count($cancelled) ?>)</span>
-                <span class="tab" onclick="filterTickets('all', this)">Semua (<?= count($allTickets) ?>)</span>
+                <a class="tab<?= $filter === 'upcoming' ? ' tab-active' : '' ?>" href="?filter=upcoming">Akan datang (<?= $counts['upcoming'] ?>)</a>
+                <a class="tab<?= $filter === 'completed' ? ' tab-active' : '' ?>" href="?filter=completed">Selesai (<?= $counts['completed'] ?>)</a>
+                <a class="tab<?= $filter === 'cancelled' ? ' tab-active' : '' ?>" href="?filter=cancelled">Dibatalkan (<?= $counts['cancelled'] ?>)</a>
+                <a class="tab<?= $filter === 'all' ? ' tab-active' : '' ?>" href="?filter=all">Semua (<?= $counts['all'] ?>)</a>
             </div>
 
+            <?php if (in_array($filter, ['all', 'upcoming'], true)): ?>
             <div id="sec-upcoming">
                 <?php if (!empty($upcoming)): ?>
                     <?php foreach ($upcoming as $t): ?>
@@ -170,7 +188,9 @@ foreach ($allTickets as $t) {
                 <?php endif; ?>
             </div>
 
-            <div id="sec-completed" style="display:none">
+            <?php endif; ?>
+            <?php if (in_array($filter, ['all', 'completed'], true)): ?>
+            <div id="sec-completed">
                 <h2 class="group-label">SELESAI</h2>
                 <?php if (!empty($completed)): ?>
                     <?php foreach ($completed as $t): ?>
@@ -180,7 +200,7 @@ foreach ($allTickets as $t) {
                             </div>
                             <div class="ticket-row-body">
                                 <span class="badge badge-neutral"><span
-                                        class="badge-dot"></span><?= $t['status_kehadiran'] ? 'Sudah Digunakan' : 'Selesai' ?></span>
+                                        class="badge-dot"></span><?= AuthHelper::isDatabaseBooleanTrue($t['status_kehadiran'] ?? false) ? 'Sudah Digunakan' : 'Selesai' ?></span>
                                 <h3 class="ticket-row-title"><?= htmlspecialchars($t['judul_event']) ?></h3>
                                 <p class="ticket-row-meta"><?= date('d M Y', strtotime($t['tanggal_mulai'])) ?> ·
                                     <?= htmlspecialchars($t['kode_tiket']) ?>
@@ -195,7 +215,9 @@ foreach ($allTickets as $t) {
                 <?php endif; ?>
             </div>
 
-            <div id="sec-cancelled" style="display:none">
+            <?php endif; ?>
+            <?php if (in_array($filter, ['all', 'cancelled'], true)): ?>
+            <div id="sec-cancelled">
                 <h2 class="group-label">DIBATALKAN</h2>
                 <?php if (!empty($cancelled)): ?>
                     <?php foreach ($cancelled as $t): ?>
@@ -216,6 +238,17 @@ foreach ($allTickets as $t) {
                     <p class="slate" style="padding:16px 0">Tidak ada tiket yang dibatalkan.</p>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
+
+            <?php if ($totalPages > 1): ?>
+                <nav aria-label="Navigasi tiket saya" style="display:flex;justify-content:space-between;align-items:center;margin:16px 0">
+                    <span class="slate">Halaman <?= $page ?> dari <?= $totalPages ?> · <?= $totalFiltered ?> tiket</span>
+                    <div style="display:flex;gap:8px">
+                        <?php if ($page > 1): ?><a class="button secondary-button" href="?<?= htmlspecialchars(http_build_query(['filter' => $filter, 'page' => $page - 1])) ?>">Sebelumnya</a><?php endif; ?>
+                        <?php if ($page < $totalPages): ?><a class="button secondary-button" href="?<?= htmlspecialchars(http_build_query(['filter' => $filter, 'page' => $page + 1])) ?>">Berikutnya</a><?php endif; ?>
+                    </div>
+                </nav>
+            <?php endif; ?>
         </main>
 
         <footer class="footer">

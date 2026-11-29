@@ -80,6 +80,11 @@ class UploadHelper {
         if ($imageInfo === false || ($imageInfo['mime'] ?? '') !== $mimeType) {
             throw new Exception('Isi berkas bukan gambar yang valid.');
         }
+        $width = (int) ($imageInfo[0] ?? 0);
+        $height = (int) ($imageInfo[1] ?? 0);
+        if ($width < 1 || $height < 1 || $width > 6000 || $height > 6000 || ($width * $height) > 20000000) {
+            throw new Exception('Dimensi gambar terlalu besar. Maksimal 6000 × 6000 piksel dan 20 megapiksel.');
+        }
 
         // 4. Ekstensi ditentukan dari MIME server, bukan nama file dari browser.
         $extension = $extensionsByMime[$mimeType];

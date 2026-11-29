@@ -11,7 +11,7 @@ $search     = trim($_GET['search'] ?? '');
 $roleFilter = trim($_GET['role'] ?? '');
 
 $sql = "
-    SELECT u.*, r.nama AS role_nama
+    SELECT u.id, u.nama, u.email, u.role_id, u.is_active, u.created_at, r.nama AS role_nama
     FROM users u
     JOIN roles r ON u.role_id = r.id
     WHERE 1=1
@@ -19,8 +19,9 @@ $sql = "
 $params = [];
 
 if ($search !== '') {
-    $sql .= " AND (u.nama ILIKE :s OR u.email ILIKE :s)";
-    $params['s'] = "%{$search}%";
+    $sql .= " AND (u.nama ILIKE :s_name OR u.email ILIKE :s_email)";
+    $params['s_name'] = "%{$search}%";
+    $params['s_email'] = "%{$search}%";
 }
 if ($roleFilter !== '') {
     if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $roleFilter)) {
@@ -30,7 +31,17 @@ if ($roleFilter !== '') {
         $roleFilter = ''; // abaikan filter invalid, tampilkan semua
     }
 }
-$sql .= " ORDER BY u.created_at DESC LIMIT 100";
+$perPage = 25;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$countSql = "SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.id WHERE 1=1";
+if ($search !== '') { $countSql .= " AND (u.nama ILIKE :s_name OR u.email ILIKE :s_email)"; }
+if ($roleFilter !== '') { $countSql .= " AND u.role_id = :role"; }
+$countStmt = $db->prepare($countSql);
+$countStmt->execute($params);
+$totalFiltered = (int) $countStmt->fetchColumn();
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$sql .= " ORDER BY u.created_at DESC, u.id DESC LIMIT " . $perPage . " OFFSET " . (($page - 1) * $perPage);
 
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
@@ -147,6 +158,15 @@ function roleBadge(string $roleId): array
                         </div>
                     <?php endif; ?>
                 </div>
+                <?php if ($totalPages > 1): ?>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+                        <span class="slate"><?= number_format($totalFiltered) ?> hasil · Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                        <div style="display:flex;gap:8px">
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'role'=>$roleFilter,'page'=>$page-1]))) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'role'=>$roleFilter,'page'=>$page+1]))) ?>">Berikutnya</a><?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </main>
         </div>
     </div>

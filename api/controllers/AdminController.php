@@ -71,7 +71,7 @@ class AdminController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil statistik dasbor. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -84,46 +84,47 @@ class AdminController
         try {
             $status = $_GET['status'] ?? null;
             $kategori = $_GET['kategori'] ?? null;
-            $search = $_GET['search'] ?? null;
-
-            $sql = "
-                SELECT e.*, u.nama as owner_nama, u.email as owner_email,
-                       (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
-                FROM events e
-                JOIN users u ON e.owner_id = u.id
-                WHERE 1=1
-            ";
+            $search = trim((string) ($_GET['search'] ?? ''));
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
+            $where = [];
             $params = [];
-
-            if ($status && strtoupper($status) !== 'SEMUA') {
-                $sql .= " AND e.status_verifikasi = :status";
-                $params['status'] = strtoupper($status);
+            if ($status && strtoupper((string) $status) !== 'SEMUA') {
+                $where[] = 'e.status_verifikasi = :status';
+                $params['status'] = strtoupper((string) $status);
             }
-
             if ($kategori && $kategori !== 'Semua') {
-                $sql .= " AND e.kategori = :kategori";
+                $where[] = 'e.kategori = :kategori';
                 $params['kategori'] = $kategori;
             }
-
-            if ($search) {
-                $sql .= " AND (e.judul_event ILIKE :search OR u.nama ILIKE :search)";
-                $params['search'] = "%{$search}%";
+            if ($search !== '') {
+                $where[] = '(e.judul_event ILIKE :search_event OR u.nama ILIKE :search_owner)';
+                $pattern = '%' . addcslashes($search, '%_\\') . '%';
+                $params['search_event'] = $pattern;
+                $params['search_owner'] = $pattern;
             }
+            $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+            $count = $this->db->prepare('SELECT COUNT(*) FROM events e JOIN users u ON e.owner_id = u.id' . $whereSql);
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
+            $totalPages = max(1, (int) ceil($total / $perPage));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $perPage;
 
-            $sql .= " ORDER BY e.created_at ASC";
-
+            $sql = "SELECT e.*, u.nama AS owner_nama, u.email AS owner_email,
+                       COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+                    FROM events e JOIN users u ON e.owner_id = u.id
+                    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+                               WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+                    {$whereSql}
+                    ORDER BY e.created_at ASC, e.id ASC LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
             $stmt->execute($params);
-            $events = $stmt->fetchAll();
-
-            echo json_encode([
-                'success' => true,
-                'message' => 'Antrean verifikasi event berhasil diambil.',
-                'data' => $events
-            ]);
+            ApiResponse::paginated('Antrean verifikasi event berhasil diambil.', $stmt->fetchAll(), $page, $perPage, $total);
         } catch (PDOException $e) {
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('admin_event_queue', 'list', $e);
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil antrean event. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -181,7 +182,7 @@ class AdminController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil detail acara. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -235,7 +236,7 @@ class AdminController
             http_response_code($e->httpStatus);
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
         } catch (Throwable $e) {
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal memproses moderasi acara. Terjadi kesalahan pada server.']);
         }
@@ -247,34 +248,30 @@ class AdminController
     public function getAllUsers(): void
     {
         try {
-            $search = $_GET['search'] ?? null;
-            $sql = "
-                SELECT u.id, u.nama, u.email, u.no_whatsapp, u.institusi, u.is_active, u.created_at, r.nama as role_nama, r.id as role_id
-                FROM users u
-                JOIN roles r ON u.role_id = r.id
-                WHERE 1=1
-            ";
-            $params = [];
+            $search = trim((string) ($_GET['search'] ?? ''));
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
+            $whereSql = $search !== '' ? ' WHERE (u.nama ILIKE :search_name OR u.email ILIKE :search_email)' : '';
+            $pattern = '%' . addcslashes($search, '%_\\') . '%';
+            $params = $search !== '' ? ['search_name' => $pattern, 'search_email' => $pattern] : [];
+            $count = $this->db->prepare('SELECT COUNT(*) FROM users u' . $whereSql);
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
+            $totalPages = max(1, (int) ceil($total / $perPage));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $perPage;
 
-            if ($search) {
-                $sql .= " AND (u.nama ILIKE :search OR u.email ILIKE :search)";
-                $params['search'] = "%{$search}%";
-            }
-
-            $sql .= " ORDER BY u.created_at DESC";
-
-            $stmt = $this->db->prepare($sql);
+            // Explicit projection: password hashes and internal secrets never enter API payloads.
+            $stmt = $this->db->prepare("SELECT u.id, u.nama, u.email, u.no_whatsapp, u.institusi,
+                    u.is_active, u.created_at, u.role_id, r.nama AS role_nama
+                FROM users u JOIN roles r ON r.id = u.role_id{$whereSql}
+                ORDER BY u.created_at DESC, u.id DESC LIMIT {$perPage} OFFSET {$offset}");
             $stmt->execute($params);
-            $users = $stmt->fetchAll();
-
-            echo json_encode([
-                'success' => true,
-                'message' => 'Daftar pengguna berhasil diambil.',
-                'data' => $users
-            ]);
+            ApiResponse::paginated('Daftar pengguna berhasil diambil.', $stmt->fetchAll(), $page, $perPage, $total);
         } catch (PDOException $e) {
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('admin_users', 'list', $e);
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil daftar pengguna. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -314,28 +311,47 @@ class AdminController
         }
 
         try {
-            $stmtUser = $this->db->prepare("SELECT nama FROM users WHERE id = :id");
+            $this->db->beginTransaction();
+            $stmtUser = $this->db->prepare("SELECT id, nama, is_active, alasan_suspensi FROM users WHERE id = :id FOR UPDATE");
             $stmtUser->execute(['id' => $userId]);
-            $user = $stmtUser->fetch();
+            $user = $stmtUser->fetch(PDO::FETCH_ASSOC);
 
             if (!$user) {
+                $this->db->rollBack();
                 http_response_code(404);
                 echo json_encode(['success' => false, 'message' => 'Akun pengguna tidak ditemukan.']);
                 return;
             }
 
-            $stmt = $this->db->prepare("
-                UPDATE users 
-                SET is_active = :is_active, 
-                    alasan_suspensi = :alasan, 
-                    updated_at = CURRENT_TIMESTAMP 
-                WHERE id = :id
-            ");
+            $previousActive = AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false);
+            $stmt = $this->db->prepare("UPDATE users
+                SET is_active = :is_active, alasan_suspensi = :alasan, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id");
             $stmt->execute([
                 'is_active' => $isActive ? 'true' : 'false',
                 'alasan' => $isActive ? null : $alasan,
                 'id' => $userId
             ]);
+
+            if ($previousActive !== $isActive) {
+                $action = $isActive ? 'user_activate' : 'user_suspend';
+                $metadata = json_encode([
+                    'previous_is_active' => $previousActive,
+                    'new_is_active' => $isActive,
+                    'reason' => $isActive ? null : $alasan,
+                ], JSON_UNESCAPED_UNICODE);
+                $this->db->prepare("INSERT INTO admin_action_logs
+                    (admin_id, action_type, target_type, target_id, catatan, metadata)
+                    VALUES (:admin, :action, 'user', :target, :note, CAST(:metadata AS JSONB))")
+                    ->execute([
+                        'admin' => (string) ($_SESSION['user']['id'] ?? ''),
+                        'action' => $action,
+                        'target' => $userId,
+                        'note' => $isActive ? 'Akun diaktifkan kembali.' : $alasan,
+                        'metadata' => $metadata,
+                    ]);
+            }
+            $this->db->commit();
 
             echo json_encode([
                 'success' => true,
@@ -343,8 +359,10 @@ class AdminController
                 'data' => ['is_active' => $isActive]
             ]);
         } catch (PDOException $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('admin_user', 'suspend_or_activate', $e, ['resource_id' => $userId, 'actor_id' => (string) ($_SESSION['user']['id'] ?? '')]);
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui status akun. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -381,7 +399,7 @@ class AdminController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil laporan platform. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -410,7 +428,7 @@ class AdminController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil notifikasi. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -429,7 +447,7 @@ class AdminController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menandai notifikasi. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }

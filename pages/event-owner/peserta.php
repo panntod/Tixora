@@ -33,8 +33,8 @@ if (in_array($status, ['AKTIF', 'SUDAH_PAKAI', 'MENUNGGU_PEMBAYARAN', 'BATAL'], 
     $status = '';
 }
 $whereSql = implode(' AND ', $where);
-$from = "FROM tickets t JOIN users u ON u.id = t.user_id WHERE $whereSql";
-$cols = 't.id, t.kode_tiket, t.jenis_tiket, t.status_tiket, t.waktu_daftar, u.nama, u.email, u.no_whatsapp, u.institusi';
+$from = "FROM tickets t JOIN users u ON u.id = t.user_id LEFT JOIN payments p ON p.ticket_id = t.id LEFT JOIN ticket_checkin_logs ci ON ci.ticket_id = t.id WHERE $whereSql";
+$cols = "t.id, t.kode_tiket, t.jenis_tiket, t.status_tiket, t.status_kehadiran, t.waktu_daftar, u.nama, u.email, p.status AS status_pembayaran, p.dibayar_pada, ci.checked_in_at";
 
 // Ekspor CSV (mengikuti filter aktif).
 if (($_GET['export'] ?? '') === 'csv') {
@@ -46,10 +46,11 @@ if (($_GET['export'] ?? '') === 'csv') {
     fwrite($out, "\xEF\xBB\xBF");
     $safe = static fn($v) => is_string($v) && $v !== '' && strpbrk($v[0], "=+-@\t\r") !== false ? "'" . $v : $v;
     // Pemisah titik koma: dibuka rapi per kolom di Excel dengan pengaturan regional Indonesia.
-    fputcsv($out, ['Nama', 'Surel', 'WhatsApp', 'Institusi', 'Kategori', 'No. tiket', 'Status', 'Waktu daftar'], ';');
+    fputcsv($out, ['Nama', 'Surel', 'Kategori', 'No. tiket', 'Status tiket', 'Status pembayaran', 'Kehadiran', 'Waktu check-in', 'Waktu daftar'], ';');
     foreach ($stmt as $r) {
-        fputcsv($out, array_map($safe, [$r['nama'], $r['email'], $r['no_whatsapp'], $r['institusi'], $r['jenis_tiket'],
-            $r['kode_tiket'], EO::ticketBadge($r['status_tiket'])[1], $r['waktu_daftar']]), ';');
+        fputcsv($out, array_map($safe, [$r['nama'], $r['email'], $r['jenis_tiket'], $r['kode_tiket'],
+            EO::ticketBadge($r['status_tiket'])[1], $r['status_pembayaran'] ?: 'TIDAK DIPERLUKAN',
+            !empty($r['status_kehadiran']) ? 'HADIR' : 'BELUM HADIR', $r['checked_in_at'] ?? '', $r['waktu_daftar']]), ';');
     }
     exit;
 }
@@ -113,7 +114,8 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
                                 <div class="tbl-cell" style="flex:1">KATEGORI</div>
                                 <div class="tbl-cell" style="flex:1.4">NO. TIKET</div>
                                 <div class="tbl-cell" style="flex:.9">DAFTAR</div>
-                                <div class="tbl-cell" style="flex:1.4">STATUS</div>
+                                <div class="tbl-cell" style="flex:1.1">STATUS</div>
+                                <div class="tbl-cell" style="flex:1.1">BAYAR</div>
                             </div>
                             <?php foreach ($rows as $r): ?>
                                 <a href="<?= EO::e($link(['tiket' => $r['id'], 'hal' => $page > 1 ? (string) $page : ''])) ?>" class="tbl-row" style="text-decoration:none;color:inherit;<?= $selected && $selected['id'] === $r['id'] ? 'background:#f6f5ff;' : '' ?>">
@@ -121,7 +123,8 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
                                     <div class="tbl-cell" style="flex:1"><?= EO::e($r['jenis_tiket']) ?></div>
                                     <div class="tbl-cell" style="flex:1.4;overflow-wrap:anywhere"><?= EO::e($r['kode_tiket']) ?></div>
                                     <div class="tbl-cell" style="flex:.9"><?= EO::e(EO::tanggalPendek($r['waktu_daftar'])) ?></div>
-                                    <div class="tbl-cell" style="flex:1.4"><?= EO::badge(EO::ticketBadge($r['status_tiket'])) ?></div>
+                                    <div class="tbl-cell" style="flex:1.1"><?= EO::badge(EO::ticketBadge($r['status_tiket'])) ?></div>
+                                    <div class="tbl-cell" style="flex:1.1;font-size:12px"><?= EO::e($r['status_pembayaran'] ?: '—') ?></div>
                                 </a>
                             <?php endforeach; ?>
                             <?php if (!$rows): ?>
@@ -142,11 +145,12 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
                             <h2 class="card-title" style="margin-bottom:12px"><?= EO::e($selected['nama']) ?></h2>
                             <div class="two-fields" style="margin-bottom:16px;row-gap:16px;flex-wrap:wrap">
                                 <div><div class="metric-label">TIKET</div><b style="font-size:14px"><?= EO::e($selected['jenis_tiket']) ?> · <?= EO::e($selected['kode_tiket']) ?></b></div>
-                                <div><div class="metric-label">STATUS</div><?= EO::badge(EO::ticketBadge($selected['status_tiket'])) ?></div>
+                                <div><div class="metric-label">STATUS TIKET</div><?= EO::badge(EO::ticketBadge($selected['status_tiket'])) ?></div>
+                                <div><div class="metric-label">PEMBAYARAN</div><b style="font-size:14px"><?= EO::e($selected['status_pembayaran'] ?: 'Tidak diperlukan') ?></b></div>
+                                <div><div class="metric-label">CHECK-IN</div><b style="font-size:14px"><?= !empty($selected['checked_in_at']) ? EO::e($selected['checked_in_at']) : (!empty($selected['status_kehadiran']) ? 'Hadir (waktu tidak tercatat)' : 'Belum hadir') ?></b></div>
                             </div>
                             <div class="two-fields" style="margin-bottom:20px;row-gap:16px;flex-wrap:wrap">
-                                <div><div class="metric-label">WHATSAPP</div><b style="font-size:14px"><?= EO::e($selected['no_whatsapp'] ?: '-') ?></b></div>
-                                <div><div class="metric-label">INSTITUSI</div><b style="font-size:14px"><?= EO::e($selected['institusi'] ?: '-') ?></b></div>
+                                <div><div class="metric-label">SUREL PESERTA</div><b style="font-size:14px"><?= EO::e($selected['email']) ?></b></div>
                             </div>
                             <?php if (in_array($selected['status_tiket'], ['AKTIF', 'MENUNGGU_PEMBAYARAN'], true)): ?>
                                 <div class="help help-error" id="e-form" style="display:none;margin:0 0 8px"></div>

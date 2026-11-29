@@ -40,13 +40,18 @@ $acaraRevisi = $stmtRevisi->fetch();
 
 // Acara mendatang
 $stmtUpcoming = $db->prepare("
-    SELECT e.*, 
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
-    FROM events e 
-    WHERE e.owner_id = :id 
-    ORDER BY e.tanggal_mulai ASC LIMIT 5
+    SELECT e.*, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+    FROM events e
+    LEFT JOIN (
+        SELECT t.event_id, COUNT(*) AS total_pendaftar
+        FROM tickets t JOIN events te ON te.id = t.event_id
+        WHERE te.owner_id = :ticket_owner_id AND t.status_tiket <> 'BATAL'
+        GROUP BY t.event_id
+    ) tc ON tc.event_id = e.id
+    WHERE e.owner_id = :id
+    ORDER BY e.tanggal_mulai ASC, e.id ASC LIMIT 5
 ");
-$stmtUpcoming->execute(['id' => $owner['id']]);
+$stmtUpcoming->execute(['id' => $owner['id'], 'ticket_owner_id' => $owner['id']]);
 $upcomingEvents = $stmtUpcoming->fetchAll();
 
 // Log aktivitas terbaru

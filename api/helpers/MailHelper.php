@@ -135,7 +135,7 @@ class MailHelper
         }
 
         if (!$ok) {
-            error_log('[TIXORA][mail] Gagal mengirim ke ' . $to . ': ' . self::$lastError);
+            error_log('[TIXORA][mail] ' . json_encode(['level' => 'error', 'module' => 'mail', 'action' => 'send_failed', 'reason' => 'smtp_delivery_failed', 'timestamp' => date(DATE_ATOM)]));
         }
         return $ok;
     }
@@ -323,7 +323,7 @@ class MailHelper
             ]);
             return $n < $max;
         } catch (Throwable $e) {
-            error_log('[TIXORA][rate_limit] ' . $e->getMessage());
+            error_log('[TIXORA][rate_limit] database operation failed (' . get_class($e) . ').');
             return true; // jangan memblokir pengguna sah bila tabel bermasalah
         }
     }

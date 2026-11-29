@@ -32,37 +32,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$newState && $alasan === '') {
                 $errorMsg = 'Alasan penangguhan wajib diisi.';
             } else {
-                $db->prepare("
-                    UPDATE users
-                    SET is_active = :active,
-                        alasan_suspensi = :alasan,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE id = :id
-                ")->execute([
-                    'active' => $newState ? 'true' : 'false',
-                    'alasan' => $newState ? null : $alasan,
-                    'id'     => $targetId,
-                ]);
-                header('Location: ' . BASE_URL . '/admin/penyelenggara?id=' . urlencode($targetId)
-                    . '&saved=' . ($newState ? 'activate' : 'suspend'));
-                exit;
+                try {
+                    $db->beginTransaction();
+                    $db->prepare("UPDATE users SET is_active = :active, alasan_suspensi = :alasan,
+                        updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute([
+                        'active' => $newState ? 'true' : 'false', 'alasan' => $newState ? null : $alasan, 'id' => $targetId,
+                    ]);
+                    $db->prepare("INSERT INTO admin_action_logs (admin_id, action_type, target_type, target_id, catatan, metadata)
+                        VALUES (:admin, :action, 'user', :target, :note, CAST(:metadata AS JSONB))")->execute([
+                        'admin' => $admin['id'], 'action' => $newState ? 'user_activate' : 'user_suspend', 'target' => $targetId,
+                        'note' => $newState ? 'Akun diaktifkan kembali.' : $alasan,
+                        'metadata' => json_encode(['new_is_active' => $newState, 'reason' => $newState ? null : $alasan], JSON_UNESCAPED_UNICODE),
+                    ]);
+                    $db->commit();
+                    header('Location: ' . BASE_URL . '/admin/penyelenggara?id=' . urlencode($targetId)
+                        . '&saved=' . ($newState ? 'activate' : 'suspend'));
+                    exit;
+                } catch (Throwable $e) {
+                    if ($db->inTransaction()) { $db->rollBack(); }
+                    require_once __DIR__ . '/../../api/helpers/AppLogger.php';
+                    AppLogger::error('admin_organizer', 'suspend_or_activate', $e, ['resource_id' => $targetId, 'actor_id' => (string) $admin['id']]);
+                    $errorMsg = 'Status akun gagal diperbarui. Silakan coba lagi.';
+                }
             }
         }
     }
 }
 
 // === DAFTAR PENYELENGGARA ===
-$stmt = $db->prepare("
-    SELECT u.id, u.nama, u.email, u.no_whatsapp, u.institusi, u.is_active, u.alasan_suspensi, u.created_at,
-        u.nama AS nama_tampil,
-        (SELECT COUNT(*) FROM events e WHERE e.owner_id = u.id) AS total_event,
-        (SELECT COUNT(*) FROM tickets t
-           JOIN events e ON e.id = t.event_id
-          WHERE e.owner_id = u.id AND t.status_tiket != 'BATAL') AS total_pendaftar
+$perPage = 25;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$countStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE role_id = :role");
+$countStmt->execute(['role' => AuthHelper::ROLE_EVENT_OWNER]);
+$totalCount = (int) $countStmt->fetchColumn();
+$totalPages = max(1, (int) ceil($totalCount / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+$ownerSql = "SELECT u.id, u.nama, u.email, u.no_whatsapp, u.institusi, u.is_active, u.alasan_suspensi, u.created_at,
+        u.nama AS nama_tampil, COALESCE(ec.total_event, 0) AS total_event,
+        COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
     FROM users u
+    LEFT JOIN (SELECT owner_id, COUNT(*) AS total_event FROM events GROUP BY owner_id) ec ON ec.owner_id = u.id
+    LEFT JOIN (SELECT e.owner_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events e ON e.id = t.event_id
+               WHERE t.status_tiket <> 'BATAL' GROUP BY e.owner_id) tc ON tc.owner_id = u.id
     WHERE u.role_id = :role_id
-    ORDER BY u.is_active DESC, total_event DESC, nama_tampil ASC
-");
+    ORDER BY u.is_active DESC, total_event DESC, nama_tampil ASC";
+$stmt = $db->prepare($ownerSql . ' LIMIT ' . $perPage . ' OFFSET ' . $offset);
 $stmt->execute(['role_id' => AuthHelper::ROLE_EVENT_OWNER]);
 $owners = $stmt->fetchAll();
 foreach ($owners as &$ownerRow) {
@@ -70,18 +85,19 @@ foreach ($owners as &$ownerRow) {
 }
 unset($ownerRow);
 
-$totalCount    = count($owners);
 $menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 // === EKSPOR DAFTAR (CSV) ===
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    $exportStmt = $db->prepare($ownerSql);
+    $exportStmt->execute(['role_id' => AuthHelper::ROLE_EVENT_OWNER]);
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="tixora-penyelenggara-' . date('Ymd-His') . '.csv"');
     $out = fopen('php://output', 'w');
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // BOM untuk Excel
     fputcsv($out, ['Penyelenggara', 'Penanggung Jawab', 'Surel', 'WhatsApp', 'Bergabung',
                    'Total Acara', 'Total Pendaftar', 'Status']);
-    foreach ($owners as $o) {
+    foreach ($exportStmt as $o) {
         fputcsv($out, [
             $o['nama_tampil'],
             $o['nama'],
@@ -90,7 +106,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
             date('Y-m-d', strtotime($o['created_at'])),
             (int)$o['total_event'],
             (int)$o['total_pendaftar'],
-            $o['is_active'] ? 'Aktif' : 'Ditangguhkan',
+            AuthHelper::isDatabaseBooleanTrue($o['is_active'] ?? false) ? 'Aktif' : 'Ditangguhkan',
         ]);
     }
     fclose($out);
@@ -106,8 +122,18 @@ foreach ($owners as $o) {
         break;
     }
 }
+if ($selected === null && $selectedId !== '') {
+    // Rebuild the query with the role predicate before adding the selected identifier.
+    $selectedSql = str_replace('WHERE u.role_id = :role_id', 'WHERE u.role_id = :role_id AND u.id = :selected_id', $ownerSql);
+    $selectedStmt = $db->prepare($selectedSql);
+    $selectedStmt->execute(['role_id' => AuthHelper::ROLE_EVENT_OWNER, 'selected_id' => $selectedId]);
+    $selected = $selectedStmt->fetch() ?: null;
+}
 if ($selected === null && !empty($owners)) {
     $selected = $owners[0];
+}
+if ($selected !== null) {
+    $selected['is_active'] = AuthHelper::isDatabaseBooleanTrue($selected['is_active'] ?? false);
 }
 
 $riwayat = ['disetujui' => 0, 'ditolak' => 0, 'menunggu' => 0];
@@ -203,6 +229,7 @@ if ($selected !== null && $saved === 'suspend') {
                 <?php else: ?>
                     <div class="split">
                         <!-- Daftar penyelenggara -->
+                        <div style="display:flex;flex-direction:column;gap:8px">
                         <div class="tbl-card">
                             <div class="tbl-head">
                                 <div class="tbl-cell org-name">PENYELENGGARA</div>
@@ -211,7 +238,7 @@ if ($selected !== null && $saved === 'suspend') {
                             </div>
                             <?php foreach ($owners as $o): ?>
                                 <a class="tbl-row org-row <?= $o['id'] === $selected['id'] ? 'is-selected' : '' ?>"
-                                   href="<?= BASE_URL ?>/admin/penyelenggara?id=<?= urlencode($o['id']) ?>"
+                                   href="<?= BASE_URL ?>/admin/penyelenggara?id=<?= urlencode($o['id']) ?>&amp;page=<?= $page ?>"
                                    <?= $o['id'] === $selected['id'] ? 'aria-current="true"' : '' ?>>
                                     <div class="tbl-cell org-name"><b><?= adm_h($o['nama_tampil']) ?></b></div>
                                     <div class="tbl-cell org-count"><?= (int)$o['total_event'] ?></div>
@@ -222,6 +249,16 @@ if ($selected !== null && $saved === 'suspend') {
                                     </div>
                                 </a>
                             <?php endforeach; ?>
+                        </div>
+                        <?php if ($totalPages > 1): ?>
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 4px">
+                                <span class="slate" style="font-size:12px">Halaman <?= $page ?> / <?= $totalPages ?></span>
+                                <div style="display:flex;gap:6px">
+                                    <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?page=<?= $page - 1 ?>&amp;id=<?= urlencode($selected['id']) ?>">‹</a><?php endif; ?>
+                                    <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?page=<?= $page + 1 ?>&amp;id=<?= urlencode($selected['id']) ?>">›</a><?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         </div>
 
                         <div class="stack gap-24">

@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../helpers/AppLogger.php';
+
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/AccountApplicationHelper.php';
+require_once __DIR__ . '/../helpers/OwnerApplicationHelper.php';
 
 /**
  * Controller Autentikasi untuk Manajemen Registrasi, Login, dan Logout
@@ -34,9 +37,9 @@ class AuthController
         // Ambil input dari JSON payload atau form POST
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
 
-        $nama = trim($input['nama'] ?? '');
-        $email = filter_var($input['email'] ?? '', FILTER_VALIDATE_EMAIL);
-        $password = $input['password'] ?? '';
+        $nama = trim((string) ($input['nama'] ?? ''));
+        $email = filter_var(strtolower(trim((string) ($input['email'] ?? ''))), FILTER_VALIDATE_EMAIL);
+        $password = is_string($input['password'] ?? null) ? $input['password'] : '';
         $roleId = strtolower(trim((string) ($input['role_id'] ?? AuthHelper::ROLE_USER))); // Default role USER
 
         // Registrasi publik tidak boleh membuat akun ADMIN.
@@ -44,11 +47,11 @@ class AuthController
             $roleId = AuthHelper::ROLE_USER;
         }
 
-        if (!$nama || !$email || strlen($password) < 8) {
+        if (mb_strlen($nama) < 3 || mb_strlen($nama) > 255 || preg_match('/[\x00-\x1F\x7F]/', $nama) || !$email || strlen($password) < 8 || strlen($password) > 72) {
             http_response_code(400);
             echo json_encode([
                 'success' => false,
-                'message' => 'Data tidak valid. Nama, format email yang benar, dan password minimal 8 karakter wajib diisi.'
+                'message' => 'Data tidak valid. Nama 3–255 karakter, email valid, dan password 8–72 byte wajib diisi.'
             ]);
             return;
         }
@@ -65,11 +68,35 @@ class AuthController
         }
 
         // Cek duplikasi email
-        $stmtCheck = $this->db->prepare("SELECT id FROM users WHERE email = :email");
+        $stmtCheck = $this->db->prepare("SELECT id FROM users WHERE LOWER(email) = :email");
         $stmtCheck->execute(['email' => $email]);
         if ($stmtCheck->fetch()) {
             http_response_code(409);
             echo json_encode(['success' => false, 'message' => 'Email sudah terdaftar di sistem.']);
+            return;
+        }
+
+        // Semua jalur registrasi EVENT_OWNER menggunakan validasi kontak dan status onboarding yang sama.
+        if ($role['id'] === AuthHelper::ROLE_EVENT_OWNER) {
+            $result = OwnerApplicationHelper::register(
+                $this->db,
+                $nama,
+                (string) ($input['no_whatsapp'] ?? $input['kontak'] ?? ''),
+                (string) $email,
+                $password
+            );
+            if (!$result['ok']) {
+                $message = (string) ($result['error'] ?? 'Pengajuan akun gagal.');
+                http_response_code(str_contains(strtolower($message), 'sudah terdaftar') ? 409 : 400);
+                echo json_encode(['success' => false, 'message' => $message]);
+                return;
+            }
+            http_response_code(201);
+            echo json_encode([
+                'success' => true,
+                'message' => 'Pengajuan akun penyelenggara berhasil dikirim. Anda dapat masuk setelah admin menyetujui akun Anda.',
+                'data' => ['perlu_persetujuan' => true],
+            ]);
             return;
         }
 
@@ -113,7 +140,7 @@ class AuthController
                 echo json_encode(['success' => false, 'message' => 'Email sudah terdaftar di sistem.']);
                 return;
             }
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode([
                 'success' => false,
@@ -137,7 +164,7 @@ class AuthController
 
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
         $email = filter_var($input['email'] ?? '', FILTER_VALIDATE_EMAIL);
-        $password = $input['password'] ?? '';
+        $password = is_string($input['password'] ?? null) ? $input['password'] : '';
 
         if (!$email || !$password) {
             http_response_code(400);

@@ -36,3 +36,14 @@
 
 # Nonaktifkan directory listing
 Options -Indexes
+
+# Cache public static assets; uploaded images use random filenames, so long-lived
+# caching does not retain stale content after an upload replacement.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(?:css|js)$">
+        Header set Cache-Control "public, max-age=3600"
+    </FilesMatch>
+    <FilesMatch "\.(?:png|jpe?g|webp|svg|ico|woff2?)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
+</IfModule>

@@ -52,34 +52,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } elseif (!preg_match($uuidRe, $targetId) || !in_array($aksi, ['approve', 'reject'], true)) {
         $errorMsg = 'Permintaan tidak valid.';
-    } elseif ($aksi === 'reject' && $alasan === '') {
-        $errorMsg = 'Alasan penolakan wajib diisi.';
     } else {
-        if ($aksi === 'approve') {
-            // Menyetujui juga boleh dari DITOLAK (keputusan ditinjau ulang).
-            $stmt = $db->prepare("
-                UPDATE users
-                SET status_pengajuan = 'DISETUJUI', ditinjau_oleh = :admin, ditinjau_pada = LOCALTIMESTAMP,
-                    alasan_penolakan_akun = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status_pengajuan IN ('MENUNGGU', 'DITOLAK')
-            ");
-            $stmt->execute(['admin' => $admin['id'], 'id' => $targetId]);
-        } else {
-            $stmt = $db->prepare("
-                UPDATE users
-                SET status_pengajuan = 'DITOLAK', ditinjau_oleh = :admin, ditinjau_pada = LOCALTIMESTAMP,
-                    alasan_penolakan_akun = :alasan, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status_pengajuan = 'MENUNGGU'
-            ");
-            $stmt->execute(['admin' => $admin['id'], 'alasan' => $alasan, 'id' => $targetId]);
-        }
-
-        if ($stmt->rowCount() === 0) {
-            $errorMsg = 'Pengajuan ini sudah ditinjau oleh admin lain.';
-        } else {
+        try {
+            $decision = $aksi === 'approve' ? AccountApplicationHelper::DISETUJUI : AccountApplicationHelper::DITOLAK;
+            AccountApplicationHelper::decide($db, $targetId, (string) $admin['id'], $decision, $aksi === 'reject' ? $alasan : null);
             header('Location: ' . BASE_URL . '/admin/permohonan-akun'
                 . pa_query($search, $roleFilter, $statusFilter, ['saved' => $aksi, 'u' => $targetId]));
             exit;
+        } catch (InvalidArgumentException | DomainException | RuntimeException $e) {
+            $errorMsg = $e->getMessage();
+        } catch (Throwable $e) {
+            require_once __DIR__ . '/../../api/helpers/AppLogger.php';
+            AppLogger::error('account_application', 'admin_decision', $e, ['resource_id' => $targetId, 'actor_id' => (string) $admin['id']]);
+            $errorMsg = 'Keputusan pengajuan gagal disimpan. Silakan coba lagi.';
         }
     }
 }
@@ -88,8 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $where  = ['u.status_pengajuan IS NOT NULL'];
 $params = [];
 if ($search !== '') {
-    $where[] = '(u.nama ILIKE :s OR u.email ILIKE :s)';
-    $params['s'] = '%' . $search . '%';
+    $where[] = '(u.nama ILIKE :s_name OR u.email ILIKE :s_email)';
+    $params['s_name'] = '%' . $search . '%';
+    $params['s_email'] = '%' . $search . '%';
 }
 if ($roleFilter !== '') {
     $where[] = 'u.role_id = :role';
@@ -100,11 +86,20 @@ if ($statusFilter !== '') {
     $params['status'] = $statusFilter;
 }
 $whereSql = implode(' AND ', $where);
+$perPage = 20;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$countStmt = $db->prepare("SELECT COUNT(*) FROM users u WHERE {$whereSql}");
+$countStmt->execute($params);
+$totalFiltered = (int) $countStmt->fetchColumn();
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
 
 $sqlList = "
     SELECT u.id, u.nama, u.email, u.no_whatsapp, u.institusi, u.role_id, u.status_pengajuan,
-           u.diajukan_pada, u.alasan_penolakan_akun
+           u.diajukan_pada, u.alasan_penolakan_akun, u.ditinjau_pada, reviewer.nama AS reviewer_nama
     FROM users u
+    LEFT JOIN users reviewer ON reviewer.id = u.ditinjau_oleh
     WHERE {$whereSql}
     ORDER BY CASE u.status_pengajuan WHEN 'MENUNGGU' THEN 0 ELSE 1 END, u.diajukan_pada DESC NULLS LAST, u.nama ASC
 ";
@@ -135,9 +130,45 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     exit;
 }
 
-$stmt = $db->prepare($sqlList . ' LIMIT 100');
+$stmt = $db->prepare($sqlList . ' LIMIT ' . $perPage . ' OFFSET ' . $offset);
 $stmt->execute($params);
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$historyByUser = [];
+if ($rows) {
+    $ids = array_values(array_filter(array_column($rows, 'id'), 'is_string'));
+    $placeholders = [];
+    $historyParams = [];
+    foreach ($ids as $i => $id) {
+        $key = 'u' . $i;
+        $placeholders[] = ':' . $key;
+        $historyParams[$key] = $id;
+    }
+    if ($placeholders) {
+        $historyStmt = $db->prepare("WITH ranked_history AS (
+                    SELECT l.user_id, l.previous_status, l.new_status, l.reason, l.created_at, l.admin_id,
+                           ROW_NUMBER() OVER (PARTITION BY l.user_id ORDER BY l.created_at DESC, l.id DESC) AS row_num
+                    FROM account_application_logs l
+                    WHERE l.user_id IN (" . implode(',', $placeholders) . ")
+                )
+                SELECT h.user_id, h.previous_status, h.new_status, h.reason, h.created_at,
+                       COALESCE(a.nama, 'Admin tidak tersedia') AS admin_nama
+                FROM ranked_history h LEFT JOIN users a ON a.id = h.admin_id
+                WHERE h.row_num <= 5
+                ORDER BY h.user_id, h.created_at DESC");
+        $historyStmt->execute($historyParams);
+        foreach ($historyStmt->fetchAll(PDO::FETCH_ASSOC) as $history) {
+            $historyByUser[$history['user_id']][] = sprintf('%s · %s · %s%s',
+                AccountApplicationHelper::badge($history['new_status'])[1],
+                adm_tgl((string) $history['created_at'], true),
+                $history['admin_nama'],
+                !empty($history['reason']) ? ' · ' . $history['reason'] : '');
+        }
+    }
+}
+foreach ($rows as &$applicationRow) {
+    $applicationRow['history_summary'] = implode(' | ', array_slice($historyByUser[$applicationRow['id']] ?? [], 0, 5));
+}
+unset($applicationRow);
 
 $totalPengajuan = (int) $db->query("SELECT COUNT(*) FROM users WHERE status_pengajuan IS NOT NULL")->fetchColumn();
 $totalMenunggu  = (int) $db->query("SELECT COUNT(*) FROM users WHERE status_pengajuan = 'MENUNGGU'")->fetchColumn();
@@ -255,7 +286,10 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                                         data-tgl="<?= adm_h($tgl) ?>"
                                         data-status="<?= adm_h($r['status_pengajuan']) ?>"
                                         data-status-label="<?= adm_h($badge[1]) ?>"
-                                        data-alasan="<?= adm_h($r['alasan_penolakan_akun'] ?? '') ?>">Tindak</button>
+                                        data-alasan="<?= adm_h($r['alasan_penolakan_akun'] ?? '') ?>"
+                                        data-ditinjau="<?= adm_h($r['ditinjau_pada'] ? adm_tgl((string) $r['ditinjau_pada'], true) : '') ?>"
+                                        data-reviewer="<?= adm_h($r['reviewer_nama'] ?? '') ?>"
+                                        data-history="<?= adm_h($r['history_summary'] ?? '') ?>">Tindak</button>
                                 </div>
                             </div>
                         <?php endforeach; ?>
@@ -267,6 +301,16 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                         </div>
                     <?php endif; ?>
                 </div>
+
+                <?php if ($totalPages > 1): ?>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 2px">
+                        <span class="slate"><?= number_format($totalFiltered, 0, ',', '.') ?> hasil · Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                        <div style="display:flex;gap:8px">
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page - 1])) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page + 1])) ?>">Berikutnya</a><?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <dialog class="dialog" id="dlg-tindak" data-base="<?= adm_h(BASE_URL) ?>">
                     <form method="POST" action="" style="margin:0">
@@ -284,6 +328,9 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                             <div class="pa-kv"><span>Catatan</span><b data-f="institusi"></b></div>
                             <div class="pa-kv"><span>Mengajukan</span><b data-f="tgl"></b></div>
                             <div class="pa-kv"><span>Status</span><b data-f="status-label"></b></div>
+                            <div class="pa-kv"><span>Ditinjau oleh</span><b data-f="reviewer"></b></div>
+                            <div class="pa-kv"><span>Waktu keputusan terakhir</span><b data-f="ditinjau"></b></div>
+                            <div class="pa-kv"><span>Riwayat keputusan (maks. 5)</span><b data-f="history"></b></div>
                         </div>
 
                         <div id="tindak-alasan-wrap" style="margin-top:16px">
@@ -323,7 +370,7 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                 btn.addEventListener('click', function () {
                     var d = btn.dataset;
                     document.getElementById('tindak-id').value = d.id;
-                    ['nama', 'email', 'wa', 'institusi', 'tgl'].forEach(function (k) { setText(k, d[k]); });
+                    ['nama', 'email', 'wa', 'institusi', 'tgl', 'reviewer', 'ditinjau', 'history'].forEach(function (k) { setText(k, d[k]); });
                     setText('status-label', d.statusLabel);
 
                     var status = d.status;

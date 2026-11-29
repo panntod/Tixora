@@ -149,25 +149,37 @@ final class AdminNotificationHelper
 
         // 2. Pengajuan / pengajuan ulang acara.
         $stmtSub = $db->query(sprintf("
+            WITH recent_event_ids AS (
+                SELECT DISTINCT event_id FROM event_submission_logs
+                WHERE status = 'MENUNGGU_TINJAUAN'
+                  AND created_at >= LOCALTIMESTAMP - INTERVAL '%d days'
+            ), ranked_submissions AS (
+                SELECT l.id, l.event_id, l.status, l.created_at,
+                       COUNT(*) FILTER (WHERE l.status = 'MENUNGGU_TINJAUAN') OVER (
+                           PARTITION BY l.event_id ORDER BY l.created_at, l.id
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                       ) AS urutan,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY l.event_id ORDER BY l.created_at DESC, l.id DESC
+                       ) AS latest_rank
+                FROM event_submission_logs l
+                JOIN recent_event_ids recent ON recent.event_id = l.event_id
+            )
             SELECT l.id, l.created_at, e.id AS event_id, e.judul_event, e.status_verifikasi,
                    COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_tampil,
-                   (SELECT COUNT(*) FROM event_submission_logs p
-                     WHERE p.event_id = l.event_id AND p.status = 'MENUNGGU_TINJAUAN'
-                       AND p.created_at <= l.created_at) AS urutan,
-                   (SELECT MAX(x.created_at) FROM event_submission_logs x
-                     WHERE x.event_id = l.event_id AND x.status = 'MENUNGGU_TINJAUAN') AS terakhir
-            FROM event_submission_logs l
+                   l.urutan, l.latest_rank
+            FROM ranked_submissions l
             JOIN events e ON e.id = l.event_id
             JOIN users u ON u.id = e.owner_id
             WHERE l.status = 'MENUNGGU_TINJAUAN'
               AND l.created_at >= LOCALTIMESTAMP - INTERVAL '%d days'
             ORDER BY l.created_at DESC
             LIMIT 30
-        ", self::WINDOW_HARI));
+        ", self::WINDOW_HARI, self::WINDOW_HARI));
         foreach ($stmtSub->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $urutan  = (int) $r['urutan'];
             $aktif   = $r['status_verifikasi'] === 'MENUNGGU_TINJAUAN'
-                && strtotime((string) $r['created_at']) === strtotime((string) $r['terakhir']);
+                && (int) $r['latest_rank'] === 1;
             $judul   = (string) $r['judul_event'];
             $pemilik = (string) $r['owner_tampil'];
 

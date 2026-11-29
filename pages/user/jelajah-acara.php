@@ -12,33 +12,40 @@ $search = trim($_GET['search'] ?? '');
 $kategori = trim($_GET['kategori'] ?? '');
 $sortBy = trim($_GET['sortBy'] ?? 'terbaru');
 
-$sql = "
-    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) as owner_nama,
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar,
-           COALESCE((SELECT MIN(c.harga) FROM ticket_categories c WHERE c.event_id = e.id), 0) as harga_mulai
-    FROM events e
-    JOIN users u ON e.owner_id = u.id
-    WHERE e.status_verifikasi = 'TERBIT'
-";
+$where = ["e.status_verifikasi = 'TERBIT'", "e.tanggal_selesai > NOW() - INTERVAL '1 day'"];
 $params = [];
-
-if (!empty($kategori) && strtolower($kategori) !== 'semua') {
-    $sql .= " AND e.kategori ILIKE :kategori";
+if ($kategori !== '' && strtolower($kategori) !== 'semua') {
+    $where[] = 'e.kategori ILIKE :kategori';
     $params['kategori'] = $kategori;
 }
-
-if (!empty($search)) {
-    $sql .= " AND (e.judul_event ILIKE :search OR e.deskripsi ILIKE :search OR e.nama_tempat ILIKE :search OR e.kota ILIKE :search)";
-    $params['search'] = "%{$search}%";
+if ($search !== '') {
+    $where[] = '(e.judul_event ILIKE :search_title OR e.deskripsi ILIKE :search_description OR e.nama_tempat ILIKE :search_place OR e.kota ILIKE :search_city)';
+    $pattern = '%' . addcslashes($search, '%_\\') . '%';
+    $params['search_title'] = $pattern; $params['search_description'] = $pattern;
+    $params['search_place'] = $pattern; $params['search_city'] = $pattern;
 }
-
-// Acara yang sudah ditutup hanya ditampilkan 1 hari setelah pendaftaran ditutup (waktu selesai acara),
-// setelah itu otomatis hilang dari halaman agar tidak menumpuk. Acara yang masih berjalan tampil lebih dulu.
-$orderOpen = ($sortBy === 'terdekat') ? 'e.tanggal_mulai ASC' : 'e.created_at DESC';
-$stmt = $db->prepare($sql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 day' ORDER BY (e.tanggal_selesai <= NOW()) ASC, $orderOpen");
+$whereSql = ' WHERE ' . implode(' AND ', $where);
+$count = $db->prepare('SELECT COUNT(*) FROM events e' . $whereSql);
+$count->execute($params);
+$totalCount = (int) $count->fetchColumn();
+$perPage = 24;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$totalPages = max(1, (int) ceil($totalCount / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+$orderOpen = ($sortBy === 'terdekat') ? 'e.tanggal_mulai ASC, e.id ASC' : 'e.created_at DESC, e.id DESC';
+$sql = "SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
+               COALESCE(tc.total_pendaftar, 0) AS total_pendaftar, COALESCE(pc.harga_mulai, 0) AS harga_mulai
+        FROM events e JOIN users u ON e.owner_id = u.id
+        LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+                   WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+        LEFT JOIN (SELECT event_id, MIN(harga) AS harga_mulai FROM ticket_categories GROUP BY event_id) pc ON pc.event_id = e.id
+        {$whereSql}
+        ORDER BY (e.tanggal_selesai <= NOW()) ASC, {$orderOpen}
+        LIMIT {$perPage} OFFSET {$offset}";
+$stmt = $db->prepare($sql);
 $stmt->execute($params);
 $events = $stmt->fetchAll();
-$totalCount = count($events);
 
 $categories = ['Semua', 'Seminar', 'Workshop', 'Konferensi', 'Kompetisi'];
 ?>
@@ -147,6 +154,13 @@ $categories = ['Semua', 'Seminar', 'Workshop', 'Konferensi', 'Kompetisi'];
                     </div>
                 <?php endif; ?>
             </div>
+            <?php if ($totalPages > 1): ?>
+                <nav aria-label="Navigasi halaman acara" style="display:flex;justify-content:center;align-items:center;gap:12px;margin:24px 0">
+                    <?php if ($page > 1): ?><a class="button secondary-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'kategori'=>$kategori,'sortBy'=>$sortBy,'page'=>$page-1]))) ?>">Sebelumnya</a><?php endif; ?>
+                    <span class="slate">Halaman <?= $page ?> dari <?= $totalPages ?> · <?= number_format($totalCount, 0, ',', '.') ?> acara</span>
+                    <?php if ($page < $totalPages): ?><a class="button secondary-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'kategori'=>$kategori,'sortBy'=>$sortBy,'page'=>$page+1]))) ?>">Berikutnya</a><?php endif; ?>
+                </nav>
+            <?php endif; ?>
         </main>
 
         <footer class="footer">

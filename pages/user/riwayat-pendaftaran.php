@@ -8,42 +8,70 @@ PaymentHelper::expireOverdue($db);
 
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
 
-$stmt = $db->prepare("
-    SELECT t.id, t.kode_tiket, t.status_tiket, t.status_kehadiran, t.created_at,
+$now = date('Y-m-d H:i:s');
+$statsStmt = $db->prepare("SELECT COUNT(*) AS semua,
+        COUNT(*) FILTER (WHERE t.status_tiket = 'BATAL') AS batal,
+        COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL' AND (t.status_kehadiran IS TRUE OR e.tanggal_mulai < :now_selesai)) AS selesai,
+        COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL' AND t.status_kehadiran IS NOT TRUE AND e.tanggal_mulai >= :now_akan) AS akan
+    FROM tickets t JOIN events e ON e.id = t.event_id
+    WHERE t.user_id = :uid");
+$statsStmt->execute(['now_selesai' => $now, 'now_akan' => $now, 'uid' => $currentUser['id']]);
+$stats = $statsStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$counts = [
+    'semua' => (int) ($stats['semua'] ?? 0),
+    'akan' => (int) ($stats['akan'] ?? 0),
+    'selesai' => (int) ($stats['selesai'] ?? 0),
+    'batal' => (int) ($stats['batal'] ?? 0),
+];
+
+$filter = (string) ($_GET['filter'] ?? 'semua');
+if (!array_key_exists($filter, $counts)) {
+    $filter = 'semua';
+}
+$where = ['t.user_id = :uid'];
+$params = ['uid' => $currentUser['id']];
+if ($filter === 'batal') {
+    $where[] = "t.status_tiket = 'BATAL'";
+} elseif ($filter === 'selesai') {
+    $where[] = "t.status_tiket <> 'BATAL' AND (t.status_kehadiran IS TRUE OR e.tanggal_mulai < :now)";
+    $params['now'] = $now;
+} elseif ($filter === 'akan') {
+    $where[] = "t.status_tiket <> 'BATAL' AND t.status_kehadiran IS NOT TRUE AND e.tanggal_mulai >= :now";
+    $params['now'] = $now;
+}
+$whereSql = implode(' AND ', $where);
+$perPage = 20;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$totalFiltered = $counts[$filter];
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+
+$stmt = $db->prepare("SELECT t.id, t.kode_tiket, t.status_tiket, t.status_kehadiran, t.created_at,
            e.judul_event, e.tanggal_mulai,
            p.order_id, p.jumlah, p.status AS status_bayar
     FROM tickets t
     JOIN events e ON e.id = t.event_id
     LEFT JOIN LATERAL (
         SELECT order_id, jumlah, status FROM payments
-        WHERE ticket_id = t.id ORDER BY created_at DESC LIMIT 1
+        WHERE ticket_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1
     ) p ON TRUE
-    WHERE t.user_id = :uid
-    ORDER BY t.created_at DESC
-");
-$stmt->execute(['uid' => $currentUser['id']]);
-$rows = $stmt->fetchAll();
-
-// Kelompokkan: akan datang (aktif + menunggu bayar), selesai, dibatalkan
-$now = date('Y-m-d H:i:s');
-$counts = ['semua' => count($rows), 'akan' => 0, 'selesai' => 0, 'batal' => 0];
-foreach ($rows as &$r) {
-    if ($r['status_tiket'] === 'BATAL') {
-        $r['grup'] = 'batal';
-    } elseif ($r['status_kehadiran'] || $r['tanggal_mulai'] < $now) {
-        $r['grup'] = 'selesai';
+    WHERE {$whereSql}
+    ORDER BY t.created_at DESC, t.id DESC
+    LIMIT {$perPage} OFFSET {$offset}");
+$stmt->execute($params);
+$shown = $stmt->fetchAll(PDO::FETCH_ASSOC);
+foreach ($shown as &$row) {
+    if ($row['status_tiket'] === 'BATAL') {
+        $row['grup'] = 'batal';
+    } elseif (AuthHelper::isDatabaseBooleanTrue($row['status_kehadiran'] ?? false) || $row['tanggal_mulai'] < $now) {
+        $row['grup'] = 'selesai';
     } else {
-        $r['grup'] = 'akan';
+        $row['grup'] = 'akan';
     }
-    $counts[$r['grup']]++;
 }
-unset($r);
+unset($row);
 
-$filter = $_GET['filter'] ?? 'semua';
-if (!isset($counts[$filter])) {
-    $filter = 'semua';
-}
-$shown = array_values(array_filter($rows, fn($r) => $filter === 'semua' || $r['grup'] === $filter));
 $chip = fn(string $key, string $label) => '<a href="' . BASE_URL . '/riwayat-pendaftaran?filter=' . $key . '" class="chip '
     . ($filter === $key ? 'chip-active' : '') . '" style="text-decoration:none">' . $label . ' ' . $counts[$key] . '</a>';
 ?>
@@ -86,7 +114,7 @@ $chip = fn(string $key, string $label) => '<a href="' . BASE_URL . '/riwayat-pen
                                     $badge = ['badge-error', $r['status_bayar'] === 'KEDALUWARSA' ? 'Kedaluwarsa' : 'Dibatalkan'];
                                 } elseif ($pending) {
                                     $badge = ['badge-warning', 'Menunggu pembayaran'];
-                                } elseif ($r['status_kehadiran']) {
+                                } elseif (AuthHelper::isDatabaseBooleanTrue($r['status_kehadiran'] ?? false)) {
                                     $badge = ['badge-neutral', 'Sudah dipakai'];
                                 } elseif ($r['grup'] === 'selesai') {
                                     $badge = ['badge-neutral', 'Selesai'];
@@ -110,7 +138,16 @@ $chip = fn(string $key, string $label) => '<a href="' . BASE_URL . '/riwayat-pen
                             </div>
                         <?php endforeach; ?>
                     </div>
-                    <div class="row-between tx-style-c3f00cfc4e"><span><?= count($shown) ?> dari <?= $counts['semua'] ?> pendaftaran</span></div>
+                    <div class="row-between tx-style-c3f00cfc4e"><span><?= count($shown) ?> ditampilkan dari <?= $totalFiltered ?> pendaftaran pada filter ini</span></div>
+                    <?php if ($totalPages > 1): ?>
+                        <nav aria-label="Navigasi riwayat pendaftaran" style="display:flex;justify-content:space-between;align-items:center;margin:14px 2px">
+                            <span class="slate">Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                            <div style="display:flex;gap:8px">
+                                <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(['filter' => $filter, 'page' => $page - 1])) ?>">Sebelumnya</a><?php endif; ?>
+                                <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(['filter' => $filter, 'page' => $page + 1])) ?>">Berikutnya</a><?php endif; ?>
+                            </div>
+                        </nav>
+                    <?php endif; ?>
                 </div>
             </div>
         </main>

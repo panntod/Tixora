@@ -4,6 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
+require_once __DIR__ . '/../helpers/EventOperationsHelper.php';
+require_once __DIR__ . '/../helpers/EventAuditHelper.php';
 
 /**
  * Controller Modul Event Owner (Penyelenggara Acara) Tixora
@@ -40,7 +42,7 @@ class OwnerController
                     return true;
                 }
             } catch (PDOException $e) {
-                error_log('[TIXORA] assertOwnsEvent: ' . $e->getMessage());
+                AppLogger::error('owner', 'assert_owns_event', $e);
             }
         }
         http_response_code(404);
@@ -104,7 +106,7 @@ class OwnerController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal memuat ringkasan dasbor. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -115,36 +117,43 @@ class OwnerController
     public function getMyEvents(): void
     {
         try {
-            $status = $_GET['status'] ?? null;
-            $search = $_GET['search'] ?? null;
-
-            $sql = "SELECT e.*, (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar FROM events e WHERE e.owner_id = :owner_id";
+            $status = strtoupper(trim((string) ($_GET['status'] ?? 'SEMUA')));
+            $search = trim((string) ($_GET['search'] ?? ''));
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
+            $where = ['e.owner_id = :owner_id'];
             $params = ['owner_id' => $this->ownerId];
 
-            if ($status && $status !== 'SEMUA' && $status !== 'Semua') {
-                $sql .= " AND e.status_verifikasi = :status";
-                $params['status'] = strtoupper($status);
+            if ($status !== '' && $status !== 'SEMUA') {
+                $where[] = 'e.status_verifikasi = :status';
+                $params['status'] = $status;
             }
-
-            if ($search) {
-                $sql .= " AND e.judul_event ILIKE :search";
-                $params['search'] = "%{$search}%";
+            if ($search !== '') {
+                $where[] = 'e.judul_event ILIKE :search';
+                $params['search'] = '%' . addcslashes($search, '%_\\') . '%';
             }
+            $whereSql = ' WHERE ' . implode(' AND ', $where);
+            $count = $this->db->prepare('SELECT COUNT(*) FROM events e' . $whereSql);
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
+            $totalPages = max(1, (int) ceil($total / $perPage));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $perPage;
 
-            $sql .= " ORDER BY e.created_at DESC";
-
+            $sql = "SELECT e.*, COALESCE(ticket_counts.total_pendaftar, 0) AS total_pendaftar
+                FROM events e
+                LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+                           WHERE status_tiket <> 'BATAL' GROUP BY event_id) ticket_counts ON ticket_counts.event_id = e.id
+                {$whereSql}
+                ORDER BY e.created_at DESC, e.id DESC LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
             $stmt->execute($params);
             $events = $stmt->fetchAll();
 
-            echo json_encode([
-                'success' => true,
-                'message' => 'Daftar acara berhasil diambil.',
-                'data' => $events
-            ]);
+            ApiResponse::paginated('Daftar acara berhasil diambil.', $events, $page, $perPage, $total);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil data acara. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -224,7 +233,7 @@ class OwnerController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menyimpan draf event. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -339,6 +348,15 @@ class OwnerController
                 'id' => $eventId,
                 'owner_id' => $this->ownerId
             ]);
+            $changedFields = array_values(array_intersect(
+                ['judul_event', 'judulEvent', 'deskripsi', 'kategori', 'kuota', 'tanggal_mulai', 'tanggalMulai',
+                 'tanggal_selesai', 'tanggalSelesai', 'nama_tempat', 'namaTempat', 'kota', 'banner_url', 'bannerUrl', 'posterUrl'],
+                array_keys($input)
+            ));
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'event.update', 'event', $eventId, [
+                'fields' => $changedFields,
+                'kuota_baru' => $newQuota,
+            ]);
 
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Detail draf acara berhasil diperbarui.']);
@@ -347,7 +365,7 @@ class OwnerController
                 $this->db->rollBack();
             }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui draf acara. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -461,6 +479,13 @@ class OwnerController
                 'mulai_jual' => ($mulaiJual === '' || $mulaiJual === null) ? null : $mulaiJual,
                 'berakhir' => ($berakhir === '' || $berakhir === null) ? null : $berakhir,
             ]);
+            $categoryId = (string) $stmt->fetchColumn();
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'ticket_category.create', 'ticket_category', $categoryId, [
+                'nama_kategori' => $namaKategori,
+                'kuota' => $kuota,
+                'harga' => number_format($harga, 2, '.', ''),
+                'wajib_ktm' => $wajibKtm,
+            ]);
 
             $this->db->commit();
             http_response_code(201);
@@ -470,7 +495,7 @@ class OwnerController
                 $this->db->rollBack();
             }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah kategori tiket. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -491,19 +516,36 @@ class OwnerController
         $pembicara = trim($input['pembicara'] ?? '');
         $keterangan = trim($input['keterangan'] ?? '');
 
-        if (!$waktuMulai || !$waktuSelesai || !$judulSesi) {
+        $normalizedStart = EventOperationsHelper::normalizeTime($waktuMulai);
+        $normalizedEnd = EventOperationsHelper::normalizeTime($waktuSelesai);
+        if ($normalizedStart === null || $normalizedEnd === null || !EventOperationsHelper::validTimeRange($normalizedStart, $normalizedEnd)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Waktu mulai, selesai, dan judul sesi wajib diisi.']);
+            echo json_encode(['success' => false, 'message' => 'Waktu harus valid dalam format HH.MM dan waktu selesai harus setelah waktu mulai. Rentang kegiatan tidak boleh bertabrakan.']);
+            return;
+        }
+        if (!EventOperationsHelper::validText($judulSesi, 255)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Judul kegiatan wajib diisi dan maksimal 255 karakter.']);
+            return;
+        }
+        $waktuMulai = $normalizedStart;
+        $waktuSelesai = $normalizedEnd;
+        if (strlen($pembicara) > 255 || strlen($keterangan) > 1000
+            || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $pembicara . $keterangan)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Nama pembicara atau keterangan terlalu panjang/tidak valid.']);
             return;
         }
 
+        $picNameSnapshot = null;
         if (!empty($committeeId)) {
-            $stmtPic = $this->db->prepare("SELECT 1 FROM committees WHERE id = :cid AND event_id = :eid");
+            $stmtPic = $this->db->prepare("SELECT nama_panitia FROM committees WHERE id = :cid AND event_id = :eid");
             try {
                 $stmtPic->execute(['cid' => $committeeId, 'eid' => $eventId]);
-                $picValid = (bool) $stmtPic->fetchColumn();
+                $picNameSnapshot = $stmtPic->fetchColumn();
+                $picValid = $picNameSnapshot !== false;
             } catch (PDOException $e) {
-                $picValid = false; // bukan UUID valid, dsb.
+                $picValid = false;
             }
             if (!$picValid) {
                 http_response_code(400);
@@ -513,14 +555,33 @@ class OwnerController
         }
 
         try {
+            $this->db->beginTransaction();
+            $lockEvent = $this->db->prepare('SELECT id FROM events WHERE id = :id AND owner_id = :owner FOR UPDATE');
+            $lockEvent->execute(['id' => $eventId, 'owner' => $this->ownerId]);
+            if (!$lockEvent->fetchColumn()) {
+                $this->db->rollBack();
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan atau akses ditolak.']);
+                return;
+            }
+            $overlap = $this->db->prepare("SELECT 1 FROM rundowns
+                WHERE event_id = :event_id AND waktu_mulai < :new_end AND waktu_selesai > :new_start LIMIT 1");
+            $overlap->execute(['event_id' => $eventId, 'new_end' => $waktuSelesai, 'new_start' => $waktuMulai]);
+            if ($overlap->fetchColumn()) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Jadwal bertabrakan dengan kegiatan lain pada acara ini.']);
+                return;
+            }
             $stmt = $this->db->prepare("
-                INSERT INTO rundowns (event_id, committee_id, waktu_mulai, waktu_selesai, judul_sesi, pembicara, keterangan)
-                VALUES (:event_id, :committee_id, :waktu_mulai, :waktu_selesai, :judul_sesi, :pembicara, :keterangan)
+                INSERT INTO rundowns (event_id, committee_id, pic_nama_snapshot, waktu_mulai, waktu_selesai, judul_sesi, pembicara, keterangan)
+                VALUES (:event_id, :committee_id, :pic_name, :waktu_mulai, :waktu_selesai, :judul_sesi, :pembicara, :keterangan)
                 RETURNING id
             ");
             $stmt->execute([
                 'event_id' => $eventId,
                 'committee_id' => empty($committeeId) ? null : $committeeId,
+                'pic_name' => $picNameSnapshot,
                 'waktu_mulai' => $waktuMulai,
                 'waktu_selesai' => $waktuSelesai,
                 'judul_sesi' => $judulSesi,
@@ -528,11 +589,19 @@ class OwnerController
                 'keterangan' => $keterangan
             ]);
 
+            $rundownId = (string) $stmt->fetchColumn();
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'rundown.create', 'rundown', $rundownId, [
+                'judul_sesi' => $judulSesi, 'waktu_mulai' => $waktuMulai, 'waktu_selesai' => $waktuSelesai,
+                'pic_nama' => $picNameSnapshot,
+            ]);
+            $this->db->commit();
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Sesi rundown berhasil ditambahkan.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('event_rundown', 'create', $e, ['resource_id' => $eventId, 'actor_id' => $this->ownerId]);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah rundown. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -552,13 +621,26 @@ class OwnerController
         $kontak = trim($input['kontak'] ?? $input['noWhatsApp'] ?? '');
         $surel = trim($input['surel'] ?? '');
 
-        if (!$namaPanitia || !$posisiJabatan) {
+        if (!EventOperationsHelper::validText($namaPanitia, 255)
+            || !EventOperationsHelper::validText($posisiJabatan, 100)
+            || !EventOperationsHelper::validText($divisi, 100)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Nama panitia dan posisi jabatan wajib diisi.']);
+            echo json_encode(['success' => false, 'message' => 'Nama, posisi, dan divisi panitia wajib valid (maks. 255/100/100 karakter).']);
+            return;
+        }
+        if ($surel !== '' && (strlen($surel) > 255 || !filter_var($surel, FILTER_VALIDATE_EMAIL))) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Alamat surel panitia tidak valid.']);
+            return;
+        }
+        if (strlen($kontak) > 30 || preg_match('/[\x00-\x1F\x7F]/', $kontak)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Kontak panitia tidak valid.']);
             return;
         }
 
         try {
+            $this->db->beginTransaction();
             $accessToken = bin2hex(random_bytes(16));
             $stmt = $this->db->prepare("
                 INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, surel, access_token)
@@ -566,20 +648,19 @@ class OwnerController
                 RETURNING id
             ");
             $stmt->execute([
-                'event_id' => $eventId,
-                'nama_panitia' => $namaPanitia,
-                'posisi_jabatan' => $posisiJabatan,
-                'divisi' => $divisi,
-                'kontak' => $kontak,
-                'surel' => $surel,
-                'access_token' => $accessToken
+                'event_id' => $eventId, 'nama_panitia' => $namaPanitia, 'posisi_jabatan' => $posisiJabatan,
+                'divisi' => $divisi, 'kontak' => $kontak, 'surel' => $surel, 'access_token' => $accessToken
             ]);
-
+            $committeeId = (string) $stmt->fetchColumn();
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'committee.create', 'committee', $committeeId,
+                ['nama_panitia' => $namaPanitia, 'posisi_jabatan' => $posisiJabatan, 'divisi' => $divisi]);
+            $this->db->commit();
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Anggota panitia berhasil ditambahkan.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah panitia. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -617,13 +698,26 @@ class OwnerController
         $kontak = trim($input['kontak'] ?? '');
         $surel = trim($input['surel'] ?? '');
 
-        if ($nama === '' || $posisi === '') {
+        if (!EventOperationsHelper::validText($nama, 255)
+            || !EventOperationsHelper::validText($posisi, 100)
+            || !EventOperationsHelper::validText($divisi, 100)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Nama panitia dan posisi jabatan wajib diisi.']);
+            echo json_encode(['success' => false, 'message' => 'Nama, posisi, dan divisi panitia wajib valid (maks. 255/100/100 karakter).']);
+            return;
+        }
+        if ($surel !== '' && (strlen($surel) > 255 || !filter_var($surel, FILTER_VALIDATE_EMAIL))) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Alamat surel panitia tidak valid.']);
+            return;
+        }
+        if (strlen($kontak) > 30 || preg_match('/[\x00-\x1F\x7F]/', $kontak)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Kontak panitia tidak valid.']);
             return;
         }
 
         try {
+            $this->db->beginTransaction();
             $this->db->prepare("
                 UPDATE committees
                 SET nama_panitia = :nama, posisi_jabatan = :posisi, divisi = :divisi,
@@ -633,10 +727,17 @@ class OwnerController
                 'nama' => $nama, 'posisi' => $posisi, 'divisi' => $divisi !== '' ? $divisi : 'Inti',
                 'kontak' => $kontak, 'surel' => $surel, 'id' => $committeeId,
             ]);
+            $eventStmt = $this->db->prepare('SELECT event_id FROM committees WHERE id = :id');
+            $eventStmt->execute(['id' => $committeeId]);
+            $eventId = (string) $eventStmt->fetchColumn();
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'committee.update', 'committee', $committeeId,
+                ['nama_panitia' => $nama, 'posisi_jabatan' => $posisi, 'divisi' => $divisi]);
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Data anggota panitia diperbarui.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui anggota panitia. Silakan coba lagi.']);
         }
     }
@@ -653,11 +754,20 @@ class OwnerController
             return;
         }
         try {
+            $this->db->beginTransaction();
+            $find = $this->db->prepare('SELECT event_id, nama_panitia, posisi_jabatan FROM committees WHERE id = :id FOR UPDATE');
+            $find->execute(['id' => $committeeId]);
+            $member = $find->fetch(PDO::FETCH_ASSOC);
+            if (!$member) { $this->db->rollBack(); http_response_code(404); echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan.']); return; }
             $this->db->prepare('DELETE FROM committees WHERE id = :id')->execute(['id' => $committeeId]);
+            EventAuditHelper::record($this->db, (string) $member['event_id'], $this->ownerId, 'committee.delete', 'committee', $committeeId,
+                ['nama_panitia' => $member['nama_panitia'], 'posisi_jabatan' => $member['posisi_jabatan']]);
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Anggota panitia dihapus.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menghapus anggota panitia. Silakan coba lagi.']);
         }
     }
@@ -685,7 +795,7 @@ class OwnerController
             echo json_encode(['success' => true, 'message' => 'Draf acara dihapus.']);
         } catch (PDOException $e) {
             http_response_code(409);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Acara tidak dapat dihapus karena masih memiliki data terkait.']);
         }
     }
@@ -699,17 +809,23 @@ class OwnerController
             return;
         }
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
-        $kategori = trim($input['kategori'] ?? '');
-        $rencana = (float) ($input['rencana'] ?? $input['estimasiBiaya'] ?? 0);
-        $realisasi = (float) ($input['realisasi'] ?? 0);
+        $kategori = trim((string) ($input['kategori'] ?? ''));
+        $rencana = EventOperationsHelper::amount($input['rencana'] ?? $input['estimasiBiaya'] ?? 0);
+        $realisasi = EventOperationsHelper::amount($input['realisasi'] ?? 0);
 
-        if (!$kategori) {
+        if (!EventOperationsHelper::validText($kategori, 100)) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Kategori RAB wajib diisi.']);
+            echo json_encode(['success' => false, 'message' => 'Kategori RAB wajib diisi dan maksimal 100 karakter.']);
+            return;
+        }
+        if ($rencana === null || $realisasi === null) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Nominal rencana dan realisasi harus berupa angka non-negatif dengan maksimal 2 desimal dan 10 digit sebelum koma.']);
             return;
         }
 
         try {
+            $this->db->beginTransaction();
             $stmt = $this->db->prepare("
                 INSERT INTO rab_details (event_id, kategori, rencana, realisasi)
                 VALUES (:event_id, :kategori, :rencana, :realisasi)
@@ -721,12 +837,17 @@ class OwnerController
                 'rencana' => $rencana,
                 'realisasi' => $realisasi
             ]);
+            $rabId = (string) $stmt->fetchColumn();
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'rab.create', 'rab_detail', $rabId,
+                ['kategori' => $kategori, 'rencana' => $rencana, 'realisasi' => $realisasi]);
+            $this->db->commit();
 
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Item RAB berhasil ditambahkan.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah item RAB. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -740,26 +861,35 @@ class OwnerController
             $stmtCheck = $this->db->prepare("SELECT id FROM events WHERE id = :event_id AND owner_id = :owner_id");
             $stmtCheck->execute(['event_id' => $eventId, 'owner_id' => $this->ownerId]);
             if (!$stmtCheck->fetch()) {
-                http_response_code(403);
-                echo json_encode(['success' => false, 'message' => 'Akses ditolak. Event bukan milik Anda.']);
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan atau akses ditolak.']);
                 return;
             }
 
-            $stmt = $this->db->prepare("
-                SELECT t.id as ticket_id, t.kode_tiket, t.jenis_tiket, t.status_tiket, t.status_kehadiran, t.waktu_daftar,
-                       u.nama, u.email, u.no_whatsapp, u.institusi 
-                FROM tickets t
-                JOIN users u ON t.user_id = u.id
-                WHERE t.event_id = :event_id
-                ORDER BY t.waktu_daftar DESC
-            ");
-            $stmt->execute(['event_id' => $eventId]);
-            $participants = $stmt->fetchAll();
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
+            $count = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id");
+            $count->execute(['event_id' => $eventId]);
+            $total = (int) $count->fetchColumn();
+            $totalPages = max(1, (int) ceil($total / $perPage));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $perPage;
 
-            echo json_encode(['success' => true, 'message' => 'Daftar peserta berhasil diambil.', 'data' => $participants]);
+            // Only operationally relevant participant data; no WhatsApp/institution fields.
+            $stmt = $this->db->prepare("SELECT t.id AS ticket_id, t.kode_tiket, t.jenis_tiket, t.status_tiket,
+                    t.status_kehadiran, t.waktu_daftar, u.nama, u.email,
+                    p.status AS status_pembayaran, ci.checked_in_at
+                FROM tickets t JOIN users u ON t.user_id = u.id
+                LEFT JOIN payments p ON p.ticket_id = t.id
+                LEFT JOIN ticket_checkin_logs ci ON ci.ticket_id = t.id
+                WHERE t.event_id = :event_id
+                ORDER BY t.waktu_daftar DESC, t.id DESC LIMIT {$perPage} OFFSET {$offset}");
+            $stmt->execute(['event_id' => $eventId]);
+            ApiResponse::paginated('Daftar peserta berhasil diambil.', $stmt->fetchAll(), $page, $perPage, $total);
         } catch (PDOException $e) {
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('event_participants', 'list', $e, ['resource_id' => $eventId, 'actor_id' => $this->ownerId]);
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil daftar peserta. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -846,7 +976,7 @@ class OwnerController
                 $this->db->rollBack();
             }
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal membatalkan tiket. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -895,7 +1025,7 @@ class OwnerController
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal mengajukan acara. Terjadi kesalahan pada server.']);
         }
@@ -921,7 +1051,7 @@ class OwnerController
             http_response_code($e->httpStatus);
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
         } catch (Throwable $e) {
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal menarik pengajuan. Terjadi kesalahan pada server.']);
         }
@@ -958,7 +1088,7 @@ class OwnerController
             http_response_code($e->httpStatus);
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
         } catch (Throwable $e) {
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal mempublikasikan acara. Terjadi kesalahan pada server.']);
         }
@@ -991,7 +1121,7 @@ class OwnerController
             http_response_code($e->httpStatus);
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
         } catch (Throwable $e) {
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal membatalkan acara. Terjadi kesalahan pada server.']);
         }
@@ -1047,7 +1177,7 @@ class OwnerController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil ringkasan acara. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1066,7 +1196,7 @@ class OwnerController
             echo json_encode(['success' => true, 'message' => 'Daftar kategori tiket berhasil diambil.', 'data' => $stmt->fetchAll()]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil tiket. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1081,7 +1211,7 @@ class OwnerController
         }
         try {
             $stmt = $this->db->prepare("
-                SELECT r.*, c.nama_panitia as pic_nama 
+                SELECT r.*, COALESCE(c.nama_panitia, r.pic_nama_snapshot) AS pic_nama 
                 FROM rundowns r 
                 LEFT JOIN committees c ON r.committee_id = c.id 
                 WHERE r.event_id = :event_id 
@@ -1091,7 +1221,7 @@ class OwnerController
             echo json_encode(['success' => true, 'message' => 'Daftar rundown berhasil diambil.', 'data' => $stmt->fetchAll()]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil rundown. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1128,7 +1258,7 @@ class OwnerController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil RAB. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1147,7 +1277,7 @@ class OwnerController
             echo json_encode(['success' => true, 'message' => 'Daftar panitia berhasil diambil.', 'data' => $stmt->fetchAll()]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil panitia. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1166,7 +1296,7 @@ class OwnerController
             echo json_encode(['success' => true, 'message' => 'Riwayat pengajuan berhasil diambil.', 'data' => $stmt->fetchAll()]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil riwayat pengajuan. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -1187,23 +1317,31 @@ class OwnerController
                 return;
             }
 
-            $stmtPendaftar = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id AND status_tiket != 'BATAL'");
-            $stmtPendaftar->execute(['event_id' => $eventId]);
-            $totalPendaftar = (int) $stmtPendaftar->fetchColumn();
-
-            $stmtHadir = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id AND status_kehadiran = TRUE AND status_tiket != 'BATAL'");
-            $stmtHadir->execute(['event_id' => $eventId]);
-            $totalHadir = (int) $stmtHadir->fetchColumn();
-
-            $stmtRab = $this->db->prepare("SELECT SUM(rencana) as total_rencana, SUM(realisasi) as total_realisasi FROM rab_details WHERE event_id = :event_id");
-            $stmtRab->execute(['event_id' => $eventId]);
-            $rabSummary = $stmtRab->fetch();
+            $stmtSummary = $this->db->prepare("WITH ticket_summary AS (
+                    SELECT COUNT(*) FILTER (WHERE status_tiket <> 'BATAL') AS total_pendaftar,
+                           COUNT(*) FILTER (WHERE status_kehadiran = TRUE AND status_tiket <> 'BATAL') AS total_hadir
+                    FROM tickets WHERE event_id = :ticket_event
+                ), rab_summary AS (
+                    SELECT COALESCE(SUM(rencana), 0) AS total_rencana,
+                           COALESCE(SUM(realisasi), 0) AS total_realisasi
+                    FROM rab_details WHERE event_id = :rab_event
+                )
+                SELECT ticket_summary.total_pendaftar, ticket_summary.total_hadir,
+                       rab_summary.total_rencana, rab_summary.total_realisasi
+                FROM ticket_summary CROSS JOIN rab_summary");
+            $stmtSummary->execute(['ticket_event' => $eventId, 'rab_event' => $eventId]);
+            $summary = $stmtSummary->fetch() ?: [];
+            $totalPendaftar = (int) ($summary['total_pendaftar'] ?? 0);
+            $totalHadir = (int) ($summary['total_hadir'] ?? 0);
+            $rabSummary = $summary;
 
             $stmtKategori = $this->db->prepare("
-                SELECT tc.nama_kategori, tc.kuota, 
-                       (SELECT COUNT(*) FROM tickets t WHERE t.event_id = tc.event_id AND t.jenis_tiket = tc.nama_kategori AND t.status_tiket != 'BATAL') as jumlah_terdaftar
+                SELECT tc.nama_kategori, tc.kuota, COUNT(t.id) FILTER (WHERE t.status_tiket <> 'BATAL') AS jumlah_terdaftar
                 FROM ticket_categories tc
+                LEFT JOIN tickets t ON t.event_id = tc.event_id
+                    AND (t.ticket_category_id = tc.id OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))
                 WHERE tc.event_id = :event_id
+                GROUP BY tc.id, tc.nama_kategori, tc.kuota
             ");
             $stmtKategori->execute(['event_id' => $eventId]);
             $statistikTiket = $stmtKategori->fetchAll();
@@ -1228,7 +1366,7 @@ class OwnerController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal mengambil data analitik. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }

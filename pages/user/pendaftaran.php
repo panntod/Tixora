@@ -23,13 +23,15 @@ if (!PaymentHelper::isUuid($eventId)) {
 
 // Ambil info detail event
 $stmtEvent = $db->prepare("
-    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) as owner_nama,
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
+    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
+           COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
     FROM events e
     JOIN users u ON e.owner_id = u.id
+    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+               WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
     WHERE e.id = :id
 ");
-$stmtEvent->execute(['id' => $eventId]);
+$stmtEvent->execute(['id' => $eventId, 'ticket_event_id' => $eventId]);
 $event = $stmtEvent->fetch();
 
 if (!$event) {
@@ -49,13 +51,17 @@ $userData = $stmtUserData->fetch() ?: $currentUser;
 
 // Kategori tiket beserta kursi yang sudah terpakai (tiket aktif + menunggu pembayaran)
 $stmtCats = $db->prepare("
-    SELECT c.*,
-           (SELECT COUNT(*) FROM tickets t WHERE t.ticket_category_id = c.id AND t.status_tiket != 'BATAL') AS terpakai
+    SELECT c.*, COALESCE(tt.terpakai, 0) AS terpakai
     FROM ticket_categories c
+    LEFT JOIN (
+        SELECT ticket_category_id, COUNT(*) AS terpakai
+        FROM tickets WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL'
+        GROUP BY ticket_category_id
+    ) tt ON tt.ticket_category_id = c.id
     WHERE c.event_id = :event_id
-    ORDER BY c.created_at ASC
+    ORDER BY c.created_at ASC, c.id ASC
 ");
-$stmtCats->execute(['event_id' => $eventId]);
+$stmtCats->execute(['event_id' => $eventId, 'ticket_event_id' => $eventId]);
 $categories = $stmtCats->fetchAll();
 
 // Tentukan kategori terpilih: harus milik acara ini; jika tidak valid pakai kategori pertama yang masih ada kursinya

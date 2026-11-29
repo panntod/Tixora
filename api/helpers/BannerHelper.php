@@ -48,9 +48,10 @@ final class BannerHelper
         $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
 
         $variant = self::variant($row);
+        $loadingAttrs = in_array($layout, ['card', 'thumb'], true) ? ' loading="lazy" decoding="async"' : '';
         if ($variant !== null) {
             $kicker = $opt['kicker'] ?? strtoupper((string) ($row['kategori'] ?? ''));
-            return '<img style="' . $e($style) . '"'
+            return '<img' . $loadingAttrs . ' style="' . $e($style) . '"'
                 . ' data-default-banner="' . $variant . '"'
                 . ' data-layout="' . $e($layout) . '"'
                 . (!empty($opt['dimmed']) ? ' data-dimmed="true"' : '')
@@ -60,7 +61,7 @@ final class BannerHelper
 
         $url = trim((string) $row['banner_url']);
         $src = preg_match('#^https?://#i', $url) ? $url : BASE_URL . '/' . ltrim($url, '/');
-        return '<img style="' . $e($style . ';object-fit:cover' . (!empty($opt['dimmed']) ? ';filter:grayscale(75%)' : '')) . '"'
+        return '<img' . $loadingAttrs . ' style="' . $e($style . ';object-fit:cover' . (!empty($opt['dimmed']) ? ';filter:grayscale(75%)' : '')) . '"'
             . ' src="' . $e($src) . '" alt="' . $e($title) . '">';
     }
 }

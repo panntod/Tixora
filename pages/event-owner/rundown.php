@@ -11,7 +11,7 @@ $event = EO::loadEvent($db, $owner);
 $id = $event['id'];
 
 $stmt = $db->prepare("
-    SELECT r.*, c.nama_panitia AS pic_nama
+    SELECT r.*, COALESCE(c.nama_panitia, r.pic_nama_snapshot) AS pic_nama
     FROM rundowns r LEFT JOIN committees c ON c.id = r.committee_id
     WHERE r.event_id = :id
     ORDER BY r.waktu_mulai ASC, r.created_at ASC");

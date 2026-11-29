@@ -29,69 +29,50 @@ class UserController
     public function getActiveEvents(): void
     {
         try {
-            $search = trim($_GET['search'] ?? '');
-            $kategori = trim($_GET['kategori'] ?? '');
-            $sortBy = trim($_GET['sortBy'] ?? 'terbaru');
-
-            // Kondisi dasar: hanya event yang terbit / disetujui untuk publik
-            $sql = "
-                SELECT e.*, 
-                       u.nama as owner_nama,
-                       (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
-                FROM events e
-                JOIN users u ON e.owner_id = u.id
-                WHERE e.status_verifikasi = 'TERBIT'
-            ";
-
+            $search = trim((string) ($_GET['search'] ?? ''));
+            $kategori = trim((string) ($_GET['kategori'] ?? ''));
+            $sortBy = (string) ($_GET['sortBy'] ?? 'terbaru');
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 24)));
+            $where = ["e.status_verifikasi = 'TERBIT'"];
             $params = [];
-
-            // Filter Kategori (jika ada dan bukan 'Semua')
-            if (!empty($kategori) && strtolower($kategori) !== 'semua') {
-                $sql .= " AND e.kategori ILIKE :kategori";
+            if ($kategori !== '' && strtolower($kategori) !== 'semua') {
+                $where[] = 'e.kategori ILIKE :kategori';
                 $params['kategori'] = $kategori;
             }
-
-            // Filter Pencarian (Search berdasarkan Judul, Deskripsi, Tempat, atau Kota)
-            if (!empty($search)) {
-                $sql .= " AND (
-                    e.judul_event ILIKE :search OR 
-                    e.deskripsi ILIKE :search OR 
-                    e.nama_tempat ILIKE :search OR 
-                    e.kota ILIKE :search
-                )";
-                $params['search'] = "%{$search}%";
+            if ($search !== '') {
+                $where[] = '(e.judul_event ILIKE :search_title OR e.deskripsi ILIKE :search_description OR e.nama_tempat ILIKE :search_place OR e.kota ILIKE :search_city)';
+                $pattern = '%' . addcslashes($search, '%_\\') . '%';
+                $params['search_title'] = $pattern; $params['search_description'] = $pattern;
+                $params['search_place'] = $pattern; $params['search_city'] = $pattern;
             }
+            $whereSql = ' WHERE ' . implode(' AND ', $where);
+            $count = $this->db->prepare('SELECT COUNT(*) FROM events e' . $whereSql);
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
+            $totalPages = max(1, (int) ceil($total / $perPage));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $perPage;
+            $order = $sortBy === 'terdekat' ? 'e.tanggal_mulai ASC, e.id ASC' : 'e.created_at DESC, e.id DESC';
 
-            // Opsi Sorting
-            if ($sortBy === 'terdekat') {
-                $sql .= " ORDER BY e.tanggal_mulai ASC";
-            } else {
-                // Default: Terbaru
-                $sql .= " ORDER BY e.created_at DESC";
-            }
-
+            $sql = "SELECT e.*, u.nama AS owner_nama, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+                FROM events e JOIN users u ON e.owner_id = u.id
+                LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+                           WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+                {$whereSql} ORDER BY {$order} LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
             $stmt->execute($params);
             $events = $stmt->fetchAll();
-
-            // Hitung sisa kuota untuk setiap event
             foreach ($events as &$event) {
-                $totalPendaftar = (int) ($event['total_pendaftar'] ?? 0);
-                $event['sisa_kuota'] = max(0, (int) $event['kuota'] - $totalPendaftar);
+                $event['sisa_kuota'] = max(0, (int) $event['kuota'] - (int) $event['total_pendaftar']);
             }
-
-            echo json_encode([
-                'success' => true,
-                'message' => 'Daftar event berhasil diambil.',
-                'data' => $events
-            ]);
+            unset($event);
+            ApiResponse::paginated('Daftar event berhasil diambil.', $events, $page, $perPage, $total);
         } catch (PDOException $e) {
+            require_once __DIR__ . '/../helpers/AppLogger.php';
+            AppLogger::error('public_events', 'list', $e);
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
-            echo json_encode([
-                'success' => false,
-                'message' => 'Gagal mengambil data event. Terjadi kesalahan pada server.'
-            ]);
+            echo json_encode(['success' => false, 'message' => 'Gagal mengambil data event. Terjadi kesalahan pada server.']);
         }
     }
 
@@ -158,7 +139,7 @@ class UserController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode([
                 'success' => false,
                 'message' => 'Gagal mengambil detail event. Terjadi kesalahan pada server.'
@@ -358,14 +339,14 @@ class UserController
                 echo json_encode(['success' => false, 'message' => 'Anda sudah terdaftar dalam event ini.']);
                 return;
             }
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Pendaftaran gagal diproses. Silakan coba lagi.']);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Pendaftaran gagal diproses. Silakan coba lagi.']);
         }
@@ -420,7 +401,7 @@ class UserController
             ]);
         } catch (PDOException $e) {
             http_response_code(500);
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui profil. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
@@ -475,7 +456,7 @@ class UserController
                 'message' => 'Kata sandi berhasil diperbarui.'
             ]);
         } catch (PDOException $e) {
-            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal mengubah kata sandi. Terjadi kesalahan pada server, silakan coba lagi.']);
         }

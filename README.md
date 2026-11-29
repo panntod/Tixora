@@ -1,137 +1,106 @@
-# TIXORA — Struktur dan alur routing (PHP native)
+# TIXORA
 
-## Struktur yang digunakan oleh `index.php`
+TIXORA adalah website pengelolaan event organisasi mahasiswa di lingkungan kampus. Platform mendukung peserta, penyelenggara (Event Owner), dan administrator untuk mengelola publikasi event, pendaftaran tiket, pembayaran, e-ticket QR, check-in, dan operasional internal event.
+
+## Aktor dan fitur
+
+- **USER**: registrasi/login, jelajah event, daftar tiket, pembayaran sesuai mode yang tersedia, e-ticket, dan riwayat.
+- **EVENT_OWNER**: pengajuan akun yang disetujui Admin, pengelolaan event milik sendiri, kategori tiket, panitia, rundown, RAB, peserta, scanner, dan analitik.
+- **ADMIN**: dashboard, persetujuan akun penyelenggara, suspend/activate, moderasi event, notifikasi admin, dan laporan.
+
+## Technology stack
+
+PHP Native OOP 8.2, PostgreSQL (Neon-compatible), PDO, PHP/HTML/CSS/JavaScript, custom front controller, PHP Session, RBAC, Docker, dan Apache.
+
+## Arsitektur dan struktur
 
 ```text
 tixora/
-├── index.php
-├── .htaccess
-├── api/
-│   └── index.php
-├── assets/
-│   └── logo.png
-├── pages/
-│   ├── user/
-│   ├── admin/
-│   └── event-owner/
-└── PROGRESS.md
+├── api/                 # Router API, config, controllers, helpers, models, migrations
+├── pages/               # user/, admin/, event-owner/
+├── assets/              # CSS, JS, logo, uploads
+├── bin/migrate.php      # CLI migration runner
+├── docker/              # Apache, PHP, entrypoint
+├── tests/               # lightweight PHP CLI tests
+├── docs/                # architecture, ERD, API, business process, dev guide
+├── index.php            # page front controller
+├── Dockerfile
+├── docker-compose.yml
+├── README.md
+└── DEPLOY.md
 ```
 
-Modul halaman (`user/`, `admin/`, dan `event-owner/`) kini berada di dalam folder `pages/` dan dimuat melalui konstanta `PAGES_DIR` yang didefinisikan di `index.php`. File static CSS (`styles.css`) pada masing-masing modul dilayani secara otomatis melalui Apache rewrite dan fallback static file handler di `index.php`.
+Aplikasi menggunakan Modular Monolith. Detail alur request, auth/RBAC, pembayaran, QR, dan deployment ada di [docs/architecture.md](docs/architecture.md).
 
-## Alur request halaman
+## Menjalankan lokal
 
-1. Browser meminta URL, misalnya `/tixora/jelajah-acara`.
-2. Apache/Laragon meneruskan URL bersih ke `index.php` melalui `.htaccess`.
-3. `index.php` menghapus prefix subfolder project dari URL.
-4. Router mencocokkan path dengan `$routes`.
-5. Router memuat satu file halaman yang sesuai. Route yang tidak terdaftar menghasilkan HTTP 404.
+1. Pastikan PHP 8.2+, `pdo_pgsql`, `pgsql`, `mbstring`, `fileinfo`, dan PostgreSQL tersedia.
+2. Untuk native PHP, siapkan koneksi database melalui `api/config/database.local.php` (salin dari `database.local.example.php`) atau export `DATABASE_URL`/`DB_*` ke environment shell. File `.env` tidak dibaca otomatis oleh PHP CLI/built-in server.
+3. Export `TIXORA_QR_SECRET` dengan random secret lokal minimal 32 karakter. Sandbox pembayaran hanya untuk development/testing.
+4. Jalankan migration dan server dari shell yang sama:
 
-Request `/api/...` diteruskan ke `api/index.php`. Aset statis yang ditangani front controller hanya akan dibaca jika file berada di dalam direktori project.
-
-## Aturan pengembangan
-
-- Jangan mengubah skema database tanpa meninjau dependensi dan skema yang sedang digunakan.
-- Jangan membuat halaman langsung meng-include `index.php`; `index.php` adalah front controller.
-- Untuk menambahkan halaman, pastikan file benar-benar tersedia di lokasi yang sesuai, lalu daftarkan route di `$routes`.
-- Gunakan `<?= BASE_URL ?>/nama-route` untuk tautan internal agar dapat berjalan di subfolder seperti `/tixora` maupun pada virtual host.
-- Pastikan nama route dan path file sama dengan struktur folder sebenarnya.
-- Jangan menganggap halaman atau aksi berfungsi hanya karena sintaks PHP lolos pemeriksaan; uji request HTTP dan alur database secara terpisah.
-
-## Menjalankan di Laragon
-
-1. Letakkan project di `D:\polinema\laragon\www\tixora` (sesuaikan dengan lokasi Laragon kamu).
-2. Pastikan Apache dan `mod_rewrite` aktif.
-3. Buka `http://localhost/tixora/`.
-
-Contoh route: `/tixora/jelajah-acara`, `/tixora/login`, `/tixora/admin`, dan `/tixora/event-owner/acara-saya`.
-
-## Status pengujian
-
-- Pemeriksaan sintaks `index.php` dilakukan setelah perubahan.
-- Pengujian HTTP, autentikasi, dan koneksi PostgreSQL harus dilakukan di lingkungan project yang menjalankan server dan database sebenarnya.
-
-> CARA RUN : php -S 127.0.0.1:8000 -t /Users/pandhuarya/Projects/tixora /Users/pandhuarya/Projects/tixora/index.php
-> CARA CEK ERROR : php -l index.php
-
-## Alur login sampai pembayaran
-
-```text
-login -> jelajah-acara -> detail-acara -> pendaftaran -> pembayaran -> konfirmasi -> tiket-digital
+```bash
+export DATABASE_URL='postgresql://user:password@localhost:5432/tixora'
+export TIXORA_QR_SECRET='ganti-dengan-random-secret-minimal-32-karakter'
+php bin/migrate.php
+php -S 127.0.0.1:8000 -t . index.php
 ```
 
-| Route | Fungsi |
-| --- | --- |
-| `/login`, `/register` | Form dilindungi token CSRF; 5 kali gagal login mengunci 60 detik; setelah login peserta kembali ke halaman yang dituju; peran ADMIN tidak bisa didaftarkan dari form. |
-| `/lupa-kata-sandi`, `/lupa-kata-sandi/terkirim`, `/atur-ulang-kata-sandi` | Reset kata sandi dengan token sekali pakai (hash SHA-256, berlaku 60 menit). Di localhost tautan ditampilkan di halaman "terkirim"; di server lain dikirim lewat `mail()` (butuh konfigurasi email server). |
-| `/detail-acara` | Harga dan sisa kursi per kategori tiket dari database. |
-| `/pendaftaran` | Kuota acara dan kategori dicek dengan row locking; harga selalu dibaca ulang dari database. Tiket gratis langsung `AKTIF`; tiket berbayar `MENUNGGU_PEMBAYARAN` dan membuat pesanan. |
-| `/pembayaran?order=ORD-...` | Pilih metode, nomor VA/tagihan, hitung mundur, batalkan pesanan. |
-| `/konfirmasi?order=...` / `?ticket=...` | Ringkasan setelah pembayaran berhasil / pendaftaran gratis. |
-| `/tiket-digital/menunggu-pembayaran?id=...` | Tiket yang belum dibayar (QR belum aktif). |
+`.env` digunakan oleh Docker Compose; `docker compose up --build` membaca file tersebut melalui konfigurasi `env_file`.
 
-### Pembayaran
+5. Buka `http://127.0.0.1:8000`.
 
-- Kursi ditahan 24 jam (`PaymentHelper::PAYMENT_WINDOW_HOURS`). Pesanan yang lewat batas otomatis `KEDALUWARSA` dan tiketnya `BATAL` sehingga kursi kembali tersedia.
-- Simulasi pembayaran hanya dapat diaktifkan secara eksplisit pada environment `TIXORA_ENV=development` atau `testing` dengan `TIXORA_PAYMENT_SANDBOX=true`. Default/production selalu mematikan simulasi. `PaymentHelper::markPaid()` adalah jalur simulasi lokal, bukan endpoint pembayaran live. Integrasi gateway sungguhan harus memakai adapter dan verifikasi webhook resmi tersendiri.
-- Tiket berbayar tidak bisa dipesan lewat `POST /api/user/register-event` (endpoint itu hanya untuk tiket gratis).
+Atau gunakan Docker Compose:
 
-### Perubahan database (hanya menambah)
-
-`api/migrations/002_payment.sql` menambah kolom `ticket_categories.harga`, tabel `payments`, dan tabel `password_resets`, serta memberi harga contoh pada kategori seed. Aplikasi menjalankannya otomatis satu kali bila kolom `harga` belum ada (`PaymentHelper::ensureSchema`); file ini juga aman dijalankan manual berulang kali. Tabel dan data yang sudah ada tidak diubah atau dihapus.
-
-## Scan tiket (Event Owner)
-
-Route: `/event-owner/scan-tiket?id=<UUID acara>` (juga tab **Scan tiket** di setiap halaman acara, serta tombol di *Acara saya* dan *Ringkasan*). Hanya acara berstatus `TERBIT` yang bisa dipindai.
-
-```text
-EO buka Scan tiket -> scan QR e-ticket mahasiswa -> POST /api/scanner/scan
-  -> identitas peserta + notifikasi "TERDAFTAR" -> tiket menjadi SUDAH_PAKAI
+```bash
+cp .env.example .env
+# Lengkapi .env
+# docker compose up -d --build
 ```
 
-| Berkas | Peran |
-| --- | --- |
-| `pages/event-owner/scan-tiket.php` | Halaman (statistik hadir, kartu hasil, check-in terbaru) |
-| `pages/event-owner/scan-tiket.js` | Kamera, foto QR, input kode/scanner USB, tampilan hasil |
-| `api/controllers/ScannerController.php` | Validasi: tanda tangan QR, milik EO, acara sama, sekali pakai, status tiket |
+Konfigurasi environment dijelaskan di [docs/environment.md](docs/environment.md); deployment cloud ada di [DEPLOY.md](DEPLOY.md).
 
-Hasil yang mungkin: **Terdaftar** (hijau), **Sudah check-in** (kuning), serta penolakan (merah): QR tidak valid, tiket tidak ditemukan, acara berbeda, belum bayar / batal, bukan acara Anda.
+## Database migration
 
-Catatan penggunaan:
+Migration bernomor dijalankan berurutan oleh `php bin/migrate.php` dan dicatat di `schema_migrations`. Runner menggunakan advisory lock dan tidak menjalankan `000_reset_dev.sql`. Backup database sebelum production migration. Panduan lengkap: [docs/database.md](docs/database.md) dan [docs/development.md](docs/development.md).
 
-- Kamera browser hanya jalan di **HTTPS atau `http://localhost`**. Di HP lewat IP LAN (http) pakai *Unggah foto QR* atau kolom kode.
-- Browser tanpa `BarcodeDetector` (mis. Chrome desktop Windows/Linux) memuat pustaka jsQR dari CDN. Untuk **presentasi offline**, unduh `jsQR.min.js` (jsQR 1.4.0) dan simpan sebagai `assets/jsQR.min.js`.
-- Tidak ada perubahan skema database.
-
-## Notifikasi Admin
-
-Route: `/admin/notifikasi` (menu **Notifikasi** di sidebar admin). API: `GET /api/admin/notifications?filter=semua|perlu-tindakan|sistem` dan `POST /api/admin/notifications-read`.
-
-Daftar notifikasi **tidak disimpan**; ia diturunkan dari data yang sudah ada sehingga selalu sinkron dan tidak perlu "hook" di setiap tempat kejadian:
-
-| Kategori | Sumber | Tautan |
-| --- | --- | --- |
-| Perlu tindakan | Ringkasan antrean (jumlah acara `MENUNGGU_TINJAUAN`, titik jingga bila pengajuan terlama >= 3 hari) dan tiap pengajuan / pengajuan ulang di `event_submission_logs` (30 hari terakhir). Filter **Perlu tindakan** hanya menampilkan yang masih menunggu tinjauan. | Tinjauan acara / Antrean acara |
-| Sistem | Penyelenggara baru bergabung (30 hari terakhir) dan laporan mingguan (terbit Senin 06.00, periode Senin-Minggu sebelumnya). | Penyelenggara / Laporan |
-
-Status baca disimpan per admin di tabel `admin_notification_state` (satu baris per admin: kapan terakhir menekan **Tandai semua dibaca**). Notifikasi yang waktunya lebih baru dari penanda itu dihitung belum dibaca. Logika ada di `api/helpers/AdminNotificationHelper.php` dan dipakai bersama oleh halaman dan API.
-
-`api/migrations/011_admin_notification_state.sql` hanya menambah tabel (idempotent). Halaman membuat tabel otomatis bila belum ada (`AdminNotificationHelper::ensureSchema`); `php bin/migrate.php` juga aman dijalankan. Tabel dan data lain tidak diubah.
-
-## Pengajuan Akun Penyelenggara
-
-Route: `/admin/permohonan-akun` (diakses dari notifikasi "N pengajuan akun penyelenggara menunggu" di `/admin/notifikasi`).
-
-Penyelenggara yang mendaftar lewat form publik kini berstatus **MENUNGGU** dan baru bisa masuk setelah admin menyetujui. Admin memutuskan lewat tombol **Tindak** (setujui, atau tolak dengan alasan wajib; pengajuan yang ditolak boleh disetujui ulang). Login mengembalikan pesan 403 yang jelas untuk status MENUNGGU dan DITOLAK.
-
-Migrasi `api/migrations/012_pengajuan_akun_penyelenggara.sql` hanya **menambah** kolom di `users`: `status_pengajuan`, `diajukan_pada`, `ditinjau_oleh`, `ditinjau_pada`, `alasan_penolakan_akun`. Akun tanpa status (admin, peserta) tidak terpengaruh, dan penyelenggara yang sudah ada otomatis ditandai DISETUJUI sehingga tetap bisa masuk. Kolom dibuat otomatis saat registrasi penyelenggara atau halaman dibuka (`AccountApplicationHelper::ensureSchema`); `php bin/migrate.php` juga aman dijalankan.
-
-## Automated tests
-
-Jalankan pemeriksaan unit ringan (PHP CLI, tanpa dependency tambahan):
+## Testing
 
 ```bash
 php tests/run.php
 ```
 
-Cakupan saat ini meliputi aturan transisi event, perlindungan status terminal, aturan satu tiket per akun-event, verifikasi HMAC QR, dan opt-in sandbox pembayaran. Integration/concurrency tests memerlukan database PostgreSQL testing terisolasi; jangan jalankan pengujian integrasi terhadap database production.
+Pemeriksaan tambahan:
+
+```bash
+find api pages -name '*.php' -print0 | xargs -0 -n1 php -l
+find assets pages -name '*.js' -print0 | xargs -0 -n1 node --check
+bash -n docker/docker-entrypoint.sh
+```
+
+Unit test tidak menggantikan PostgreSQL integration, HTTP, concurrency, payment provider, dan Docker build test. Hasil yang belum dijalankan harus dicatat NOT RUN.
+
+## Aturan bisnis utama
+
+- Satu akun peserta hanya boleh memiliki satu tiket hidup per event; tiket BATAL tidak menghalangi pendaftaran ulang.
+- Kuota event dan kategori divalidasi di backend/database.
+- Event Owner hanya dapat mengelola event miliknya sendiri.
+- Event Owner harus disetujui Admin; status pengajuan terpisah dari status suspend/aktif akun.
+- Status event, tiket, dan pembayaran mengikuti daftar yang terdokumentasi.
+
+Rincian: [docs/business-process.md](docs/business-process.md).
+
+## Dokumentasi
+
+- [Arsitektur](docs/architecture.md)
+- [Database & ERD](docs/database.md)
+- [Business process & rules](docs/business-process.md)
+- [API reference](docs/api.md)
+- [Environment](docs/environment.md)
+- [Performance, notifications & logging](docs/performance-operations.md)
+- [Development & migration guide](docs/development.md)
+- [Team guide](docs/team-guide.md)
+
+## Keamanan operasional
+
+Jangan commit `.env`, `api/config/database.local.php`, database dump, QR/payment secret, atau data peserta. Reset akun demo bawaan sebelum production dan gunakan credential yang unik. Integrasi payment gateway live dan webhook provider belum menjadi bagian dari repository saat ini; jangan mengaktifkan simulasi pembayaran di production.

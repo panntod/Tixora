@@ -7,29 +7,43 @@ $db = ViewHelper::getDb();
 
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 
-$status = trim($_GET['status'] ?? 'SEMUA');
-$search = trim($_GET['search'] ?? '');
-
-$sql = "
-    SELECT e.*, 
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
-    FROM events e 
-    WHERE e.owner_id = :owner_id
-";
+$status = strtoupper(trim((string) ($_GET['status'] ?? 'SEMUA')));
+$search = trim((string) ($_GET['search'] ?? ''));
+$allowedStatuses = ['DRAF', 'MENUNGGU_TINJAUAN', 'DISETUJUI', 'TERBIT', 'PUBLISHED', 'DITOLAK', 'SELESAI', 'BATAL'];
+if ($status !== 'SEMUA' && !in_array($status, $allowedStatuses, true)) {
+    $status = 'SEMUA';
+}
+$perPage = 12;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$where = ['e.owner_id = :owner_id'];
 $params = ['owner_id' => $owner['id']];
-
-if (!empty($status) && strtoupper($status) !== 'SEMUA') {
-    $sql .= " AND e.status_verifikasi = :status";
-    $params['status'] = strtoupper($status);
+if ($status !== 'SEMUA') {
+    $where[] = 'e.status_verifikasi = :status';
+    $params['status'] = $status;
 }
-
-if (!empty($search)) {
-    $sql .= " AND (e.judul_event ILIKE :search OR e.nama_tempat ILIKE :search)";
-    $params['search'] = "%{$search}%";
+if ($search !== '') {
+    $where[] = '(e.judul_event ILIKE :search_title OR e.nama_tempat ILIKE :search_place)';
+    $pattern = '%' . addcslashes($search, '%_\\') . '%';
+    $params['search_title'] = $pattern;
+    $params['search_place'] = $pattern;
 }
+$whereSql = implode(' AND ', $where);
+$countStmt = $db->prepare('SELECT COUNT(*) FROM events e WHERE ' . $whereSql);
+$countStmt->execute($params);
+$totalFiltered = (int) $countStmt->fetchColumn();
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
 
-$sql .= " ORDER BY e.created_at DESC";
-
+$sql = "SELECT e.*, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+    FROM events e
+    LEFT JOIN (
+        SELECT event_id, COUNT(*) AS total_pendaftar
+        FROM tickets WHERE status_tiket <> 'BATAL' GROUP BY event_id
+    ) tc ON tc.event_id = e.id
+    WHERE {$whereSql}
+    ORDER BY e.created_at DESC, e.id DESC
+    LIMIT {$perPage} OFFSET {$offset}";
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $events = $stmt->fetchAll();
@@ -158,6 +172,15 @@ $totalSemua = array_sum($rawCounts);
                         </div>
                     <?php endif; ?>
                 </div>
+                <?php if ($totalPages > 1): ?>
+                    <nav aria-label="Navigasi acara saya" style="display:flex;justify-content:space-between;align-items:center;margin:14px 2px">
+                        <span class="slate">Halaman <?= $page ?> dari <?= $totalPages ?> · <?= number_format($totalFiltered, 0, ',', '.') ?> acara</span>
+                        <div style="display:flex;gap:8px">
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['status' => $status, 'search' => $search, 'page' => $page - 1], static fn($v) => $v !== '' && $v !== 'SEMUA'))) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['status' => $status, 'search' => $search, 'page' => $page + 1], static fn($v) => $v !== '' && $v !== 'SEMUA'))) ?>">Berikutnya</a><?php endif; ?>
+                        </div>
+                    </nav>
+                <?php endif; ?>
             </main>
         </div>
     </div>

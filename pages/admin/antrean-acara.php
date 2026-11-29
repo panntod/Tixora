@@ -10,27 +10,34 @@ $activePage = 'antrean';
 $status = trim($_GET['status'] ?? 'MENUNGGU_TINJAUAN');
 $search = trim($_GET['search'] ?? '');
 
-$sql = "
-    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) as owner_nama, u.email as owner_email,
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar
-    FROM events e
-    JOIN users u ON e.owner_id = u.id
-    WHERE 1=1
-";
+$where = [];
 $params = [];
-
 if (!empty($status) && strtoupper($status) !== 'SEMUA') {
-    $sql .= " AND e.status_verifikasi = :status";
+    $where[] = 'e.status_verifikasi = :status';
     $params['status'] = strtoupper($status);
 }
-
-if (!empty($search)) {
-    $sql .= " AND (e.judul_event ILIKE :search OR u.nama ILIKE :search OR e.nama_tempat ILIKE :search)";
-    $params['search'] = "%{$search}%";
+if ($search !== '') {
+    $where[] = '(e.judul_event ILIKE :search_title OR u.nama ILIKE :search_owner OR e.nama_tempat ILIKE :search_place)';
+    $pattern = '%' . addcslashes($search, '%_\\') . '%';
+    $params['search_title'] = $pattern; $params['search_owner'] = $pattern; $params['search_place'] = $pattern;
 }
+$whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+$perPage = 25;
+$page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+$count = $db->prepare('SELECT COUNT(*) FROM events e JOIN users u ON e.owner_id = u.id' . $whereSql);
+$count->execute($params);
+$totalFiltered = (int) $count->fetchColumn();
+$totalPages = max(1, (int) ceil($totalFiltered / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
 
-$sql .= " ORDER BY e.created_at ASC";
-
+$sql = "SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama, u.email AS owner_email,
+               COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+        FROM events e JOIN users u ON e.owner_id = u.id
+        LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
+                   WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+        {$whereSql}
+        ORDER BY e.created_at ASC, e.id ASC LIMIT {$perPage} OFFSET {$offset}";
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $events = $stmt->fetchAll();
@@ -127,6 +134,15 @@ $menungguCount = $rawCounts['MENUNGGU_TINJAUAN'] ?? 0;
                         </div>
                     <?php endif; ?>
                 </div>
+                <?php if ($totalPages > 1): ?>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+                        <span class="slate"><?= number_format($totalFiltered, 0, ',', '.') ?> hasil · Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                        <div style="display:flex;gap:8px">
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['status'=>$status,'search'=>$search,'page'=>$page-1]))) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['status'=>$status,'search'=>$search,'page'=>$page+1]))) ?>">Berikutnya</a><?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </main>
         </div>
     </div>

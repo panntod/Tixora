@@ -7,7 +7,7 @@ try {
     new DateTimeZone($appTimezone);
     date_default_timezone_set($appTimezone);
 } catch (Throwable $e) {
-    error_log('[TIXORA] APP_TIMEZONE tidak valid: ' . $e->getMessage());
+    error_log('[TIXORA] APP_TIMEZONE tidak valid; menggunakan Asia/Jakarta.');
     date_default_timezone_set('Asia/Jakarta');
 }
 
@@ -87,7 +87,7 @@ class Database {
             }
         } catch (PDOException $e) {
             // Detail (host, user, nama DB) hanya ke log server, tidak ke klien.
-            error_log('[TIXORA] Koneksi basis data gagal: ' . $e->getMessage());
+            error_log('[TIXORA] Koneksi basis data gagal: ' . get_class($e) . ' code=' . (string) $e->getCode());
             http_response_code(500);
             if (!headers_sent()) {
                 header('Content-Type: application/json; charset=UTF-8');

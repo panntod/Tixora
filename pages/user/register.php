@@ -7,16 +7,16 @@ $db = ViewHelper::getDb();
 $errorMessage = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nama = trim($_POST['nama'] ?? '');
-    $email = filter_var($_POST['email'] ?? '', FILTER_VALIDATE_EMAIL);
+    $nama = trim((string) ($_POST['nama'] ?? ''));
+    $email = filter_var(strtolower(trim((string) ($_POST['email'] ?? ''))), FILTER_VALIDATE_EMAIL);
     $password = $_POST['password'] ?? '';
     $roleId = AuthHelper::ROLE_USER;
     // Hanya peran publik yang boleh dipilih sendiri; ADMIN tidak pernah bisa didaftarkan dari form ini.
 
     if (!ViewHelper::checkCsrf()) {
         $errorMessage = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
-    } elseif (!$nama || !$email || strlen($password) < 8) {
-        $errorMessage = 'Nama, email yang valid, dan kata sandi minimal 8 karakter wajib diisi.';
+    } elseif (mb_strlen($nama) < 3 || mb_strlen($nama) > 255 || preg_match('/[\x00-\x1F\x7F]/', $nama) || !$email || strlen($password) < 8 || strlen($password) > 72) {
+        $errorMessage = 'Nama 3–255 karakter, email valid, dan kata sandi 8–72 byte wajib diisi.';
     } else {
         // Cek keberadaan role
         $stmtRole = $db->prepare("SELECT id FROM roles WHERE id = :id");
@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMessage = 'Pilihan peran tidak valid.';
         } else {
             // Cek duplikasi email
-            $stmtCheck = $db->prepare("SELECT id FROM users WHERE email = :email");
+            $stmtCheck = $db->prepare("SELECT id FROM users WHERE LOWER(email) = :email");
             $stmtCheck->execute(['email' => $email]);
             if ($stmtCheck->fetch()) {
                 $errorMessage = 'Email tersebut sudah terdaftar di sistem. Silakan masuk.';
@@ -37,15 +37,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     INSERT INTO users (nama, email, password, role_id) 
                     VALUES (:nama, :email, :password, :role_id)
                 ");
-                $stmtInsert->execute([
-                    'nama' => $nama,
-                    'email' => $email,
-                    'password' => $hashed,
-                    'role_id' => $role['id']
-                ]);
-
-                header('Location: ' . BASE_URL . '/login?registered=1');
-                exit;
+                try {
+                    $stmtInsert->execute([
+                        'nama' => $nama, 'email' => $email, 'password' => $hashed, 'role_id' => $role['id']
+                    ]);
+                    header('Location: ' . BASE_URL . '/login?registered=1');
+                    exit;
+                } catch (PDOException $e) {
+                    if ($e->getCode() === '23505') {
+                        $errorMessage = 'Email tersebut sudah terdaftar di sistem. Silakan masuk.';
+                    } else {
+                        error_log('[TIXORA] registrasi peserta gagal: ' . get_class($e));
+                        $errorMessage = 'Registrasi gagal karena kesalahan server. Silakan coba lagi.';
+                    }
+                }
             }
         }
     }

@@ -10,11 +10,11 @@ PaymentHelper::expireOverdue($db);
 
 // Ambil event yang berstatus TERBIT
 $baseSql = "
-    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) as owner_nama,
-           (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as total_pendaftar,
-           COALESCE((SELECT MIN(c.harga) FROM ticket_categories c WHERE c.event_id = e.id), 0) as harga_mulai
-    FROM events e
-    JOIN users u ON e.owner_id = u.id
+    SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
+           COALESCE(tc.total_pendaftar, 0) AS total_pendaftar, COALESCE(pc.harga_mulai, 0) AS harga_mulai
+    FROM events e JOIN users u ON e.owner_id = u.id
+    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+    LEFT JOIN (SELECT event_id, MIN(harga) AS harga_mulai FROM ticket_categories GROUP BY event_id) pc ON pc.event_id = e.id
     WHERE e.status_verifikasi = 'TERBIT'
 ";
 // Acara yang sudah ditutup hanya tampil 1 hari setelah pendaftaran ditutup; acara berjalan tampil lebih dulu.

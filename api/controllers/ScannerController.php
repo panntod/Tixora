@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../helpers/AppLogger.php';
+
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/TicketLinkHelper.php';
@@ -218,7 +220,7 @@ class ScannerController
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
-            error_log('[TIXORA] Scan tiket gagal: ' . $e->getMessage());
+            AppLogger::error('scanner', 'scan_ticket', $e);
             $this->fail(500, 'SERVER_ERROR', 'Terjadi kesalahan pada server saat memproses tiket.');
         }
     }

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/AppLogger.php';
+
 require_once __DIR__ . '/../config/Database.php';
 
 /**
@@ -112,7 +114,7 @@ class AuthHelper
             $stmt->execute(['id' => $_SESSION['user']['id']]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
-            error_log('[TIXORA] Verifikasi status akun gagal; sesi ditolak: ' . $e->getMessage());
+            AppLogger::error('auth', 'verify_account_status', $e);
             self::destroySession();
             return false;
         }

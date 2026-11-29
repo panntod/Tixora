@@ -262,27 +262,28 @@ final class EO
     public static function stats(PDO $db, array $event): array
     {
         PaymentHelper::ensureSchema($db);
-
-        $q = $db->prepare("SELECT COUNT(*) FILTER (WHERE status_tiket <> 'BATAL') AS pendaftar,
-                                  COUNT(*) FILTER (WHERE status_tiket = 'MENUNGGU_PEMBAYARAN') AS menunggu
-                           FROM tickets WHERE event_id = :id");
-        $q->execute(['id' => $event['id']]);
-        $t = $q->fetch();
-
-        $q = $db->prepare("SELECT COALESCE(SUM(p.jumlah) FILTER (WHERE p.status = 'BERHASIL'), 0) AS pendapatan,
-                                  COALESCE(SUM(p.jumlah) FILTER (WHERE p.status = 'MENUNGGU'), 0) AS tertunda
-                           FROM payments p JOIN tickets t ON t.id = p.ticket_id
-                           WHERE t.event_id = :id AND t.status_tiket <> 'BATAL'");
-        $q->execute(['id' => $event['id']]);
-        $p = $q->fetch();
-
+        $q = $db->prepare("WITH ticket_stats AS (
+                SELECT COUNT(*) FILTER (WHERE status_tiket <> 'BATAL') AS pendaftar,
+                       COUNT(*) FILTER (WHERE status_tiket = 'MENUNGGU_PEMBAYARAN') AS menunggu
+                FROM tickets WHERE event_id = :event_tickets
+            ), payment_stats AS (
+                SELECT COALESCE(SUM(p.jumlah) FILTER (WHERE p.status = 'BERHASIL'), 0) AS pendapatan,
+                       COALESCE(SUM(p.jumlah) FILTER (WHERE p.status = 'MENUNGGU'), 0) AS tertunda
+                FROM payments p JOIN tickets t ON t.id = p.ticket_id
+                WHERE t.event_id = :event_payments AND t.status_tiket <> 'BATAL'
+            )
+            SELECT ticket_stats.pendaftar, ticket_stats.menunggu,
+                   payment_stats.pendapatan, payment_stats.tertunda
+            FROM ticket_stats CROSS JOIN payment_stats");
+        $q->execute(['event_tickets' => $event['id'], 'event_payments' => $event['id']]);
+        $row = $q->fetch() ?: ['pendaftar' => 0, 'menunggu' => 0, 'pendapatan' => 0, 'tertunda' => 0];
         $kuota = (int) $event['kuota'];
-        $pendaftar = (int) $t['pendaftar'];
+        $pendaftar = (int) $row['pendaftar'];
         return [
             'pendaftar' => $pendaftar,
-            'menunggu' => (int) $t['menunggu'],
-            'pendapatan' => (float) $p['pendapatan'],
-            'tertunda' => (float) $p['tertunda'],
+            'menunggu' => (int) $row['menunggu'],
+            'pendapatan' => (float) $row['pendapatan'],
+            'tertunda' => (float) $row['tertunda'],
             'kuota' => $kuota,
             'sisa' => max(0, $kuota - $pendaftar),
             'persen' => $kuota > 0 ? (int) round($pendaftar / $kuota * 100) : 0,
@@ -296,20 +297,31 @@ final class EO
     public static function categories(PDO $db, string $eventId): array
     {
         PaymentHelper::ensureSchema($db);
-        $q = $db->prepare("
+        $q = $db->prepare("WITH ticket_totals AS (
+                SELECT tc.id AS category_id, COUNT(t.id) FILTER (WHERE t.status_tiket <> 'BATAL') AS terjual
+                FROM ticket_categories tc
+                LEFT JOIN tickets t ON t.event_id = tc.event_id
+                    AND (t.ticket_category_id = tc.id OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))
+                WHERE tc.event_id = :event_tickets
+                GROUP BY tc.id
+            ), payment_totals AS (
+                SELECT tc.id AS category_id, COALESCE(SUM(p.jumlah) FILTER (WHERE p.status = 'BERHASIL'), 0) AS pendapatan
+                FROM ticket_categories tc
+                LEFT JOIN tickets t ON t.event_id = tc.event_id AND t.status_tiket <> 'BATAL'
+                    AND (t.ticket_category_id = tc.id OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))
+                LEFT JOIN payments p ON p.ticket_id = t.id
+                WHERE tc.event_id = :event_payments
+                GROUP BY tc.id
+            )
             SELECT tc.id, tc.nama_kategori, tc.kuota, tc.wajib_ktm, tc.harga,
-                   (SELECT COUNT(*) FROM tickets t
-                     WHERE t.event_id = tc.event_id AND t.status_tiket <> 'BATAL'
-                       AND (t.ticket_category_id = tc.id
-                            OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))) AS terjual,
-                   (SELECT COALESCE(SUM(p.jumlah), 0) FROM payments p JOIN tickets t ON t.id = p.ticket_id
-                     WHERE t.event_id = tc.event_id AND t.status_tiket <> 'BATAL' AND p.status = 'BERHASIL'
-                       AND (t.ticket_category_id = tc.id
-                            OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))) AS pendapatan
+                   COALESCE(tt.terjual, 0) AS terjual, COALESCE(pt.pendapatan, 0) AS pendapatan
             FROM ticket_categories tc
-            WHERE tc.event_id = :id
+            LEFT JOIN ticket_totals tt ON tt.category_id = tc.id
+            LEFT JOIN payment_totals pt ON pt.category_id = tc.id
+            WHERE tc.event_id = :event_main
             ORDER BY tc.created_at ASC, tc.nama_kategori ASC");
-        $q->execute(['id' => $eventId]);
+        $q->execute(['event_tickets' => $eventId, 'event_payments' => $eventId, 'event_main' => $eventId]);
         return $q->fetchAll();
     }
+
 }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../../api/helpers/EventHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventAuditHelper.php' : __DIR__ . '/../../../api/helpers/EventAuditHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -15,7 +16,7 @@ $uuid = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 /** Rundown acara, urut jam mulai (format "HH.MM" berurutan secara leksikografis). */
 $loadRows = static function () use ($db, $eventId): array {
     $st = $db->prepare("
-        SELECT r.*, c.nama_panitia AS pic_nama
+        SELECT r.*, COALESCE(c.nama_panitia, r.pic_nama_snapshot) AS pic_nama
         FROM rundowns r LEFT JOIN committees c ON c.id = r.committee_id
         WHERE r.event_id = :id
         ORDER BY r.waktu_mulai ASC, r.created_at ASC");
@@ -42,7 +43,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($aksi === 'hapus' || $aksi === 'naik' || $aksi === 'turun') {
         if (preg_match($uuid, $rid)) {
             if ($aksi === 'hapus') {
-                $db->prepare("DELETE FROM rundowns WHERE id = :id AND event_id = :e")->execute(['id' => $rid, 'e' => $eventId]);
+                try {
+                    $db->beginTransaction();
+                    $find = $db->prepare('SELECT judul_sesi, waktu_mulai, waktu_selesai FROM rundowns WHERE id = :id AND event_id = :event FOR UPDATE');
+                    $find->execute(['id' => $rid, 'event' => $eventId]);
+                    $oldRundown = $find->fetch(PDO::FETCH_ASSOC);
+                    if ($oldRundown) {
+                        $db->prepare("DELETE FROM rundowns WHERE id = :id AND event_id = :e")->execute(['id' => $rid, 'e' => $eventId]);
+                        EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.delete', 'rundown', $rid, $oldRundown);
+                    }
+                    $db->commit();
+                } catch (Throwable $e) {
+                    if ($db->inTransaction()) { $db->rollBack(); }
+                    error_log('[TIXORA] rundown wizard delete failed: ' . get_class($e));
+                    $topError = 'Kegiatan gagal dihapus. Silakan coba lagi.';
+                }
             } else {
                 // Tukar slot jam dengan kegiatan di atas/bawahnya; urutan tetap kronologis dan tidak pernah bentrok.
                 $pos = array_search($rid, array_column($rows, 'id'), true);
@@ -54,6 +69,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $upd = $db->prepare("UPDATE rundowns SET waktu_mulai = :m, waktu_selesai = :s WHERE id = :id AND event_id = :e");
                         $upd->execute(['m' => $other['waktu_mulai'], 's' => $other['waktu_selesai'], 'id' => $a['id'], 'e' => $eventId]);
                         $upd->execute(['m' => $a['waktu_mulai'], 's' => $a['waktu_selesai'], 'id' => $other['id'], 'e' => $eventId]);
+                        EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $a['id'], ['waktu_mulai_baru' => $other['waktu_mulai'], 'waktu_selesai_baru' => $other['waktu_selesai']]);
+                        EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $other['id'], ['waktu_mulai_baru' => $a['waktu_mulai'], 'waktu_selesai_baru' => $a['waktu_selesai']]);
                         $db->commit();
                     } catch (PDOException $e) {
                         if ($db->inTransaction()) {
@@ -117,22 +134,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$errors) {
             try {
+                $db->beginTransaction();
+                $picNameSnapshot = null;
+                foreach ($committees as $committee) {
+                    if ((string) $committee['id'] === (string) $form['pic']) {
+                        $picNameSnapshot = (string) $committee['nama_panitia'];
+                        break;
+                    }
+                }
                 $p = [
                     'm' => $mulai, 's' => $selesai, 'judul' => $form['judul'],
-                    'ket' => $form['keterangan'], 'pic' => $form['pic'] !== '' ? $form['pic'] : null, 'e' => $eventId,
+                    'ket' => $form['keterangan'], 'pic' => $form['pic'] !== '' ? $form['pic'] : null,
+                    'pic_name' => $picNameSnapshot, 'e' => $eventId,
                 ];
                 if ($form['id'] !== '') {
                     $p['id'] = $form['id'];
                     $db->prepare("UPDATE rundowns SET waktu_mulai = :m, waktu_selesai = :s, judul_sesi = :judul, keterangan = :ket,
-                                  committee_id = :pic WHERE id = :id AND event_id = :e")->execute($p);
+                                  committee_id = :pic, pic_nama_snapshot = :pic_name WHERE id = :id AND event_id = :e")->execute($p);
+                    EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.update', 'rundown', $form['id'], [
+                        'judul_sesi' => $form['judul'], 'waktu_mulai' => $mulai, 'waktu_selesai' => $selesai, 'pic_nama' => $picNameSnapshot,
+                    ]);
                 } else {
-                    $db->prepare("INSERT INTO rundowns (event_id, committee_id, waktu_mulai, waktu_selesai, judul_sesi, pembicara, keterangan)
-                                  VALUES (:e, :pic, :m, :s, :judul, '', :ket)")->execute($p);
+                    $insert = $db->prepare("INSERT INTO rundowns (event_id, committee_id, pic_nama_snapshot, waktu_mulai, waktu_selesai, judul_sesi, pembicara, keterangan)
+                                  VALUES (:e, :pic, :pic_name, :m, :s, :judul, '', :ket) RETURNING id");
+                    $insert->execute($p);
+                    $newId = (string) $insert->fetchColumn();
+                    EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.create', 'rundown', $newId, [
+                        'judul_sesi' => $form['judul'], 'waktu_mulai' => $mulai, 'waktu_selesai' => $selesai, 'pic_nama' => $picNameSnapshot,
+                    ]);
                 }
                 $db->prepare("UPDATE events SET updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute(['id' => $eventId]);
+                $db->commit();
                 EventHelper::redirect($self);
-            } catch (PDOException $e) {
-                error_log('[TIXORA] rundown wizard simpan: ' . $e->getMessage());
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) { $db->rollBack(); }
+                error_log('[TIXORA] rundown wizard save failed: ' . get_class($e));
                 $topError = 'Kegiatan gagal disimpan karena kesalahan server. Silakan coba lagi.';
             }
         }
