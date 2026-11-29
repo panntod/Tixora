@@ -35,6 +35,10 @@ $sql .= " ORDER BY u.created_at DESC LIMIT 100";
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $users = $stmt->fetchAll();
+foreach ($users as &$userRow) {
+    $userRow['is_active'] = AuthHelper::isDatabaseBooleanTrue($userRow['is_active'] ?? false);
+}
+unset($userRow);
 
 $totalCount    = (int)$db->query("SELECT COUNT(*) FROM users")->fetchColumn();
 $menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();

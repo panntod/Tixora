@@ -24,6 +24,7 @@ if (!$user) {
     header('Location: ' . BASE_URL . '/admin/pengguna');
     exit;
 }
+$userIsActive = AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false);
 
 $activePage    = 'pengguna';
 $menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
@@ -37,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!ViewHelper::checkCsrf()) {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } elseif ($action === 'toggle_suspend') {
-        $isActive = (bool)$user['is_active'];
+        $isActive = $userIsActive;
         $newState = !$isActive;
         $alasan   = trim($_POST['alasan'] ?? '');
 
@@ -138,8 +139,8 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                         <h1 class="page-title"><?= htmlspecialchars($user['nama']) ?></h1>
                         <p class="page-subtitle">
                             <span class="badge badge-purple"><span class="badge-dot"></span><?= htmlspecialchars($user['role_nama']) ?></span>
-                            <span class="badge <?= $user['is_active'] ? 'badge-success' : 'badge-error' ?>">
-                                <span class="badge-dot"></span><?= $user['is_active'] ? 'Aktif' : 'Ditangguhkan' ?>
+                            <span class="badge <?= $userIsActive ? 'badge-success' : 'badge-error' ?>">
+                                <span class="badge-dot"></span><?= $userIsActive ? 'Aktif' : 'Ditangguhkan' ?>
                             </span>
                         </p>
                     </div>
@@ -177,7 +178,7 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                                 <div><dt>INSTITUSI</dt><dd><?= htmlspecialchars($user['institusi'] ?: '—') ?></dd></div>
                                 <div><dt>TERDAFTAR</dt><dd><?= date('d M Y', strtotime($user['created_at'])) ?></dd></div>
                                 <div><dt>TERAKHIR UPDATE</dt><dd><?= date('d M Y', strtotime($user['updated_at'])) ?></dd></div>
-                                <?php if (!$user['is_active'] && !empty($user['alasan_suspensi'])): ?>
+                                <?php if (!$userIsActive && !empty($user['alasan_suspensi'])): ?>
                                     <div class="wide">
                                         <dt>ALASAN SUSPENSI</dt>
                                         <dd><?= htmlspecialchars($user['alasan_suspensi']) ?></dd>
@@ -203,7 +204,7 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                                       style="margin-top:16px;border-top:1px solid #E4E4EE;padding-top:16px">
                                     <?= ViewHelper::csrfField() ?>
                                     <input type="hidden" name="action" value="toggle_suspend">
-                                    <?php if ($user['is_active']): ?>
+                                    <?php if ($userIsActive): ?>
                                         <div>
                                             <label class="field-label">Alasan penangguhan</label>
                                             <textarea name="alasan" class="input" style="height:70px;width:100%" required

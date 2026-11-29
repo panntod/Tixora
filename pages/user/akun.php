@@ -158,8 +158,10 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
                     <?php if ($user['role'] === AuthHelper::ROLE_USER): ?>
                         <a href="<?= BASE_URL ?>/tiket-saya" class="side-link" style="text-decoration:none">Tiket Saya</a>
                     <?php endif; ?>
-                    <a href="<?= BASE_URL ?>/logout" class="side-link"
-                        style="text-decoration:none;color:#B91C1C">Keluar</a>
+                    <form method="POST" action="<?= BASE_URL ?>/logout" style="margin:0">
+                        <?= ViewHelper::csrfField() ?>
+                        <button type="submit" class="side-link" style="border:0;background:none;color:#B91C1C;cursor:pointer">Keluar</button>
+                    </form>
                 </nav>
 
                 <div class="stack gap-24 tx-style-88e7a5ed79">

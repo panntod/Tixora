@@ -290,7 +290,10 @@
         return fetch(cfg.api, {
             method: 'POST',
             credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': (document.querySelector('meta[name="csrf-token"]') || {}).content || ''
+            },
             body: JSON.stringify({ kode_tiket: raw, event_id: cfg.eventId })
         }).then(function (res) {
             return res.json().catch(function () { return {}; }).then(function (json) {

@@ -110,8 +110,7 @@ class ViewHelper {
 
     /** URL absolut situs (untuk tautan bagikan dan meta Open Graph). */
     public static function absoluteUrl(string $path = ''): string {
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        $https = AuthHelper::isHttpsRequest();
         $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
         if (!preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
             $host = 'localhost';
@@ -196,7 +195,10 @@ class ViewHelper {
                             <a href="<?= BASE_URL ?>/admin" style="color:#4B34DB;text-decoration:none">Panel Admin</a>
                         <?php endif; ?>
                         <?php if ($user): ?>
-                            <a href="<?= BASE_URL ?>/logout" class="nav-drawer-only nav-logout" style="text-decoration:none">Keluar</a>
+                            <form method="POST" action="<?= BASE_URL ?>/logout" class="nav-drawer-only nav-logout" style="margin:0">
+                                <?= self::csrfField() ?>
+                                <button type="submit" class="nav-logout" style="border:0;background:none;padding:0;font:inherit;cursor:pointer">Keluar</button>
+                            </form>
                             <div class="nav-drawer-only nav-drawer-user">
                                 <b><?= htmlspecialchars((string) ($user['nama'] ?? '')) ?></b>
                                 <?= htmlspecialchars((string) ($user['email'] ?? '')) ?>
@@ -210,7 +212,10 @@ class ViewHelper {
                         <?php $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2)); ?>
                         <div class="user-menu" style="display:flex;align-items:center;gap:12px">
                             <span class="avatar" title="<?= htmlspecialchars($user['nama']) ?>"><?= htmlspecialchars($initials) ?></span>
-                            <a href="<?= BASE_URL ?>/logout" class="button ghost-button small-button" style="text-decoration:none">Keluar</a>
+                            <form method="POST" action="<?= BASE_URL ?>/logout" style="margin:0">
+                                <?= self::csrfField() ?>
+                                <button type="submit" class="button ghost-button small-button" style="cursor:pointer">Keluar</button>
+                            </form>
                             <div class="dropdown-menu">
                                 <?php if ($user['role'] === AuthHelper::ROLE_USER): ?>
                                     <a class="dropdown-item" href="<?= BASE_URL ?>/akun">Akun Saya</a>

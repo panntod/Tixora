@@ -118,9 +118,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->beginTransaction();
 
             // Kunci baris acara agar pemeriksaan kuota tidak balapan dengan pendaftar lain
-            $stmtLock = $db->prepare("SELECT id, kuota FROM events WHERE id = :id FOR UPDATE");
+            $stmtLock = $db->prepare("
+                SELECT id, kuota, status_verifikasi, tanggal_selesai
+                FROM events WHERE id = :id FOR UPDATE
+            ");
             $stmtLock->execute(['id' => $eventId]);
             $lockedEvent = $stmtLock->fetch();
+            if (!$lockedEvent
+                || $lockedEvent['status_verifikasi'] !== 'TERBIT'
+                || strtotime((string) $lockedEvent['tanggal_selesai']) <= time()) {
+                throw new DomainException('Pendaftaran untuk acara ini sudah ditutup.');
+            }
 
             // Sudah punya tiket (aktif atau menunggu pembayaran) untuk acara ini?
             $stmtCheck = $db->prepare("
@@ -176,6 +184,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } elseif (!empty($lockedCat['berakhir_dijual']) && $hariIni > $lockedCat['berakhir_dijual']) {
                         $penjualanError = 'Penjualan tiket kategori ini sudah ditutup.';
                     }
+                }
+
+                if ($hargaFinal > 0 && !PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()) {
+                    throw new DomainException('Pembayaran tiket berbayar belum tersedia karena payment gateway resmi belum diintegrasikan. Silakan hubungi penyelenggara.');
                 }
 
                 if ($terpakaiEvent >= (int) $lockedEvent['kuota']) {
@@ -243,6 +255,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     exit;
                 }
+            }
+        } catch (DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $errorMessage = $e->getMessage();
+        } catch (PDOException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $constraint = (string) ($e->errorInfo[2] ?? $e->getMessage());
+            if ($e->getCode() === '23505' && str_contains($constraint, 'uq_tickets_one_per_user_event')) {
+                $errorMessage = 'Anda sudah terdaftar dalam event ini.';
+            } else {
+                error_log('[TIXORA] Pendaftaran gagal: ' . $e->getMessage());
+                $errorMessage = 'Pendaftaran gagal diproses. Silakan coba lagi beberapa saat lagi.';
             }
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
@@ -336,7 +364,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <?php endif; ?>
                             </div>
                         </div>
-                        <?php if ($berbayar): ?>
+                        <?php if ($berbayar && !PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()): ?>
+                            <p class="help" style="margin-top:8px">Pembayaran online belum tersedia. Tiket berbayar belum dapat dipesan sampai payment gateway resmi diintegrasikan.</p>
+                        <?php elseif ($berbayar): ?>
                             <p class="help" style="margin-top:8px">Kursi Anda ditahan selama
                                 <?= PaymentHelper::PAYMENT_WINDOW_HOURS ?> jam. Pilih metode dan selesaikan pembayaran di
                                 langkah berikutnya; tiket QR aktif setelah pembayaran berhasil.</p>
@@ -359,13 +389,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div class="row">
                         <a href="<?= BASE_URL ?>/detail-acara?id=<?= $event['id'] ?>"
                             class="button button-large secondary-button" style="text-decoration:none">Kembali</a>
-                        <?php if ($eventTerbuka && $sisaKuota > 0): ?>
+                        <?php if ($eventTerbuka && $sisaKuota > 0 && (!$berbayar || PaymentHelper::isSandbox() || PaymentHelper::isLiveGatewayConfigured())): ?>
                             <button type="submit" class="button button-large primary-button" style="cursor:pointer">
                                 <?= $berbayar ? 'Lanjut ke Pembayaran' : 'Konfirmasi &amp; Dapatkan Tiket' ?>
                             </button>
                         <?php else: ?>
                             <button type="button" disabled class="button button-large disabled-button">
-                                <?= $eventTerbuka ? 'Tiket Habis' : 'Pendaftaran Ditutup' ?>
+                                <?= !$eventTerbuka ? 'Pendaftaran Ditutup' : ($sisaKuota <= 0 ? 'Tiket Habis' : 'Pembayaran Belum Tersedia') ?>
                             </button>
                         <?php endif; ?>
                     </div>

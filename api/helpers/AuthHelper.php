@@ -4,161 +4,189 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/Database.php';
 
 /**
- * Kelas AuthHelper untuk menangani Inisialisasi Session, 
- * Perlindungan Session Hijacking, Token CSRF, dan RBAC (PHP 8.x+)
+ * Authentication, session, CSRF and RBAC helpers.
  */
-class AuthHelper {
-
-    /**
-     * Id (UUID) peran bawaan. Nilainya HARUS sama dengan baris tabel `roles`
-     * (lihat api/migrations/001_database.sql dan 004_hapus_roles_kode.sql).
-     * Peran dikenali hanya lewat id; $_SESSION['user']['role'] berisi id peran ini.
-     */
-    public const ROLE_ADMIN       = 'b0000000-0000-4000-8000-000000000001';
+class AuthHelper
+{
+    public const ROLE_ADMIN = 'b0000000-0000-4000-8000-000000000001';
     public const ROLE_EVENT_OWNER = 'b0000000-0000-4000-8000-000000000002';
-    public const ROLE_USER        = 'b0000000-0000-4000-8000-000000000003';
-
-    /** Peran yang boleh dipilih sendiri saat registrasi publik (ADMIN tidak boleh). */
+    public const ROLE_USER = 'b0000000-0000-4000-8000-000000000003';
     public const PUBLIC_ROLES = [self::ROLE_USER, self::ROLE_EVENT_OWNER];
 
     /**
-     * Inisialisasi session dengan pengamanan ketat terhadap Session Fixation & XSS
+     * Forwarded headers are trusted only when REMOTE_ADDR is explicitly configured
+     * as a reverse proxy. Never trust X-Forwarded-Proto from arbitrary clients.
      */
-    public static function initSession(): void {
-        if (session_status() === PHP_SESSION_NONE) {
-            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    public static function isHttpsRequest(): bool
+    {
+        $forceHttps = strtolower(trim((string) (getenv('TIXORA_FORCE_HTTPS') ?: 'false')));
+        if (in_array($forceHttps, ['true', '1', 'yes', 'on'], true)) {
+            return true;
+        }
 
-            // httponly: cookie tidak terbaca JavaScript (mitigasi XSS)
-            // samesite=Lax: cookie tidak ikut request POST lintas-situs (mitigasi CSRF)
-            // secure: otomatis aktif bila diakses lewat HTTPS
-            session_set_cookie_params([
-                'lifetime' => 0,
-                'path'     => '/',
-                'httponly' => true,
-                'samesite' => 'Lax',
-                'secure'   => $https,
+        if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+            return true;
+        }
+
+        $remoteAddress = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        $trustedProxies = array_filter(array_map(
+            'trim',
+            explode(',', (string) (getenv('TIXORA_TRUSTED_PROXIES') ?: ''))
+        ));
+
+        if ($remoteAddress === '' || !in_array($remoteAddress, $trustedProxies, true)) {
+            return false;
+        }
+
+        $forwardedProto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+        return $forwardedProto === 'https';
+    }
+
+    public static function isDatabaseBooleanTrue(mixed $value): bool
+    {
+        return in_array(strtolower((string) $value), ['1', 't', 'true'], true);
+    }
+
+    public static function initSession(): void
+    {
+        if (session_status() !== PHP_SESSION_NONE) {
+            return;
+        }
+
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_trans_sid', '0');
+        ini_set('session.cookie_httponly', '1');
+        ini_set('session.gc_maxlifetime', '1800');
+
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'httponly' => true,
+            'samesite' => 'Lax',
+            'secure' => self::isHttpsRequest(),
+        ]);
+
+        session_start();
+    }
+
+    /**
+     * Destroy the current session and expire its cookie using the same attributes.
+     */
+    public static function destroySession(): void
+    {
+        self::initSession();
+        $_SESSION = [];
+
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $params['path'] ?: '/',
+                'domain' => $params['domain'] ?? '',
+                'secure' => (bool) ($params['secure'] ?? false),
+                'httponly' => (bool) ($params['httponly'] ?? true),
+                'samesite' => $params['samesite'] ?? 'Lax',
             ]);
-            // Strict mode mencegah penempatan session ID fiktif (session fixation)
-            ini_set('session.use_strict_mode', '1');
+        }
 
-            session_start();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
         }
     }
 
     /**
-     * Pastikan akun yang sedang login masih aktif. Dicek di setiap request terproteksi
-     * supaya penangguhan oleh Admin langsung berlaku, tidak menunggu sesi berakhir.
-     * Mengembalikan false (dan menghapus sesi) jika akun sudah ditangguhkan / dihapus.
+     * Fail closed: if the account cannot be verified, invalidate the local session.
+     * The role is checked against the database too, so role changes invalidate old sessions.
      */
-    public static function isSessionUserActive(): bool {
+    public static function isSessionUserActive(): bool
+    {
         self::initSession();
-        if (!isset($_SESSION['user']['id'])) {
+        if (empty($_SESSION['user']['id'])) {
             return false;
         }
+
         try {
             $db = Database::getInstance()->getConnection();
-            $stmt = $db->prepare("SELECT is_active FROM users WHERE id = :id");
+            $stmt = $db->prepare('SELECT is_active, role_id FROM users WHERE id = :id');
             $stmt->execute(['id' => $_SESSION['user']['id']]);
-            $row = $stmt->fetch();
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
-            error_log('[TIXORA] Cek status akun gagal: ' . $e->getMessage());
-            return true; // gangguan sementara DB tidak boleh mengunci semua pengguna
-        }
-        if (!$row || ($row['is_active'] !== null && !$row['is_active'])) {
-            $_SESSION = [];
+            error_log('[TIXORA] Verifikasi status akun gagal; sesi ditolak: ' . $e->getMessage());
+            self::destroySession();
             return false;
         }
+
+        $isActive = $row && self::isDatabaseBooleanTrue($row['is_active'] ?? false);
+
+        if (!$row || !$isActive || !isset($row['role_id'])
+            || !hash_equals((string) $row['role_id'], (string) ($_SESSION['user']['role'] ?? ''))) {
+            self::destroySession();
+            return false;
+        }
+
         return true;
     }
 
-    /**
-     * Menghasilkan token CSRF unik untuk perlindungan formulir / request state-changing
-     */
-    public static function generateCsrfToken(): string {
+    public static function generateCsrfToken(): string
+    {
         self::initSession();
-        if (empty($_SESSION['csrf_token'])) {
+        if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         }
         return $_SESSION['csrf_token'];
     }
 
-    /**
-     * Memverifikasi validitas token CSRF menggunakan hash_equals untuk mencegah timing attack
-     */
-    public static function verifyCsrfToken(?string $token): bool {
+    public static function verifyCsrfToken(?string $token): bool
+    {
         self::initSession();
-        return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token ?? '');
+        return is_string($token)
+            && isset($_SESSION['csrf_token'])
+            && is_string($_SESSION['csrf_token'])
+            && hash_equals($_SESSION['csrf_token'], $token);
     }
 
     /**
-     * Pengecekan Otorisasi Berbasis Peran (RBAC Middleware)
-     * Memastikan hanya role yang diizinkan yang dapat mengakses suatu endpoint/modul.
+     * Accept the shared token from HTML forms or the X-CSRF-Token header used by AJAX.
      */
-    public static function checkRole(string $requiredRole): void {
+    public static function verifyCsrfRequest(): bool
+    {
+        $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? null);
+        return self::verifyCsrfToken(is_string($token) ? $token : null);
+    }
+
+    public static function checkRole(string $requiredRole): void
+    {
         self::initSession();
-        
-        // Periksa apakah pengguna sudah login (session user tersedia)
-        if (!isset($_SESSION['user'])) {
-            http_response_code(401);
-            echo json_encode([
-                'success' => false, 
-                'message' => 'Unauthorized: Silakan login terlebih dahulu untuk mengakses sumber daya ini.'
-            ]);
-            exit;
+        if (empty($_SESSION['user'])) {
+            self::deny(401, 'Unauthorized: Silakan login terlebih dahulu untuk mengakses sumber daya ini.');
         }
-
         if (!self::isSessionUserActive()) {
-            http_response_code(403);
-            echo json_encode([
-                'success' => false,
-                'message' => 'Akun Anda tidak aktif atau telah ditangguhkan. Silakan hubungi admin.'
-            ]);
-            exit;
+            self::deny(403, 'Akun tidak aktif atau sesi tidak dapat diverifikasi. Silakan login kembali.');
         }
-
-        // Periksa kesesuaian peran (role) pengguna
-        if ($_SESSION['user']['role'] !== $requiredRole) {
-            http_response_code(403);
-            echo json_encode([
-                'success' => false, 
-                'message' => 'Forbidden: Akses ditolak. Anda tidak memiliki hak akses ke modul ini.'
-            ]);
-            exit;
+        if (!hash_equals($requiredRole, (string) $_SESSION['user']['role'])) {
+            self::deny(403, 'Forbidden: Akses ditolak. Anda tidak memiliki hak akses ke modul ini.');
         }
     }
 
-    /**
-     * Pengecekan multi-role (jika suatu resource boleh diakses oleh beberapa role, misal: ROLE_ADMIN atau ROLE_EVENT_OWNER)
-     */
-    public static function checkAnyRole(array $allowedRoles): void {
+    public static function checkAnyRole(array $allowedRoles): void
+    {
         self::initSession();
-        
-        if (!isset($_SESSION['user'])) {
-            http_response_code(401);
-            echo json_encode([
-                'success' => false, 
-                'message' => 'Unauthorized: Silakan login terlebih dahulu.'
-            ]);
-            exit;
+        if (empty($_SESSION['user'])) {
+            self::deny(401, 'Unauthorized: Silakan login terlebih dahulu.');
         }
-
         if (!self::isSessionUserActive()) {
-            http_response_code(403);
-            echo json_encode([
-                'success' => false,
-                'message' => 'Akun Anda tidak aktif atau telah ditangguhkan. Silakan hubungi admin.'
-            ]);
-            exit;
+            self::deny(403, 'Akun tidak aktif atau sesi tidak dapat diverifikasi. Silakan login kembali.');
         }
-
         if (!in_array($_SESSION['user']['role'], $allowedRoles, true)) {
-            http_response_code(403);
-            echo json_encode([
-                'success' => false, 
-                'message' => 'Forbidden: Akses ditolak. Role Anda tidak diizinkan mengakses fitur ini.'
-            ]);
-            exit;
+            self::deny(403, 'Forbidden: Akses ditolak. Role Anda tidak diizinkan mengakses fitur ini.');
         }
+    }
+
+    private static function deny(int $status, string $message): never
+    {
+        http_response_code($status);
+        echo json_encode(['success' => false, 'message' => $message]);
+        exit;
     }
 }

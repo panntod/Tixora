@@ -123,19 +123,8 @@ define('BASE_URL', $base);
 |--------------------------------------------------------------------------
 */
 
-if (session_status() === PHP_SESSION_NONE) {
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'httponly' => true,
-        'samesite' => 'Lax',
-        'secure'   => $isHttps,
-    ]);
-    ini_set('session.use_strict_mode', '1');
-    session_start();
-}
+require_once ROOT_DIR . '/api/helpers/AuthHelper.php';
+AuthHelper::initSession();
 
 require_once ROOT_DIR . '/api/helpers/ViewHelper.php';
 
@@ -287,35 +276,19 @@ if (isset($staticMimeTypes[$extension])) {
 */
 
 if ($path === 'logout') {
-
-    $_SESSION = [];
-
-    if (ini_get('session.use_cookies')) {
-
-        $params = session_get_cookie_params();
-
-        setcookie(
-            session_name(),
-            '',
-            [
-                'expires' => time() - 42000,
-                'path' => $params['path'],
-                'domain' => $params['domain'],
-                'secure' => $params['secure'],
-                'httponly' => $params['httponly'],
-                'samesite' => $params['samesite'] ?? 'Lax',
-            ]
-        );
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        exit('Metode HTTP tidak diizinkan.');
     }
 
-    session_destroy();
+    if (!AuthHelper::verifyCsrfRequest()) {
+        http_response_code(403);
+        exit('Permintaan tidak valid. Muat ulang halaman lalu coba lagi.');
+    }
 
-    header(
-        'Location: ' . BASE_URL . '/login',
-        true,
-        302
-    );
-
+    AuthHelper::destroySession();
+    header('Location: ' . BASE_URL . '/login', true, 303);
     exit;
 }
 

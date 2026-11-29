@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Runner migrasi TIXORA (CLI).
- * Menjalankan api/migrations/001..004 berurutan, sekali saja per file
+ * Menjalankan seluruh migrasi bernomor api/migrations/001..NNN berurutan, sekali saja per file
  * (dicatat di tabel schema_migrations). 000_reset_dev.sql TIDAK pernah dijalankan.
  *
  * Pemakaian: php bin/migrate.php

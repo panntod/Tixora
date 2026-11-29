@@ -38,8 +38,13 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
    ```env
    DATABASE_URL=postgresql://neondb_owner:npg_xxxx@ep-cool-fog-123456.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
    AUTO_MIGRATE=true
-   TIXORA_QR_SECRET=kunci-rahasia-qr-lokal-minimal-32-karakter
+   TIXORA_ENV=development
+   TIXORA_PAYMENT_SANDBOX=true
+   TIXORA_QR_SECRET=isi-dengan-secret-acak-minimal-32-karakter
+   TIXORA_PUBLIC_URL=http://localhost:8080
+   TIXORA_FORCE_HTTPS=false
    ```
+   Simulasi hanya aktif pada environment development/testing dengan `TIXORA_PAYMENT_SANDBOX=true`.
 3. Jalankan container lokal:
    ```bash
    docker compose up -d --build
@@ -48,7 +53,7 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
    ```bash
    docker compose logs -f app
    ```
-   Tixora akan otomatis terhubung ke Neon dan mengaplikasikan file migrasi `001` sampai `004`.
+   Tixora akan otomatis terhubung ke Neon dan mengaplikasikan seluruh file migrasi bernomor (termasuk migrasi integritas terbaru).
 5. Buka `http://localhost:8080` untuk memastikan aplikasi berjalan normal.
 6. Hentikan container setelah selesai pengujian:
    ```bash
@@ -90,18 +95,22 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
 5. Konfigurasi App:
    - **App Name**: `tixora`
    - **Port**: `80` (container Tixora mengekspos port 80 secara internal)
-6. Di bagian **Environment Variables**, tambahkan 3 variabel penting berikut:
+6. Di bagian **Environment Variables**, tambahkan konfigurasi production berikut:
 
    | Key | Value | Keterangan |
    |---|---|---|
    | `DATABASE_URL` | `postgresql://neondb_owner:npg_xxxx@ep-....neon.tech/neondb?sslmode=require` | Connection string Neon Anda |
-   | `AUTO_MIGRATE` | `true` | Menjalankan migrasi database otomatis saat pertama start |
-   | `TIXORA_QR_SECRET` | `string-acak-rahasia-minimal-32-karakter` | Kunci enkripsi token QR tiket |
-   | `TIXORA_PAYMENT_SANDBOX` | `true` | Simulasi pembayaran (tombol "Simulasikan pembayaran berhasil"). Bawaan aktif; ubah ke `false` sebelum memakai gateway sungguhan |
-   | `TIXORA_PUBLIC_URL` | `https://tixora-xxxx.b4a.run` | (Opsional) URL publik untuk isi QR e-ticket, tanpa `/` di akhir |
+   | `AUTO_MIGRATE` | `true` | Menjalankan migrasi database otomatis saat container start |
+   | `TIXORA_ENV` | `production` | Memastikan mode produksi dan mematikan simulasi |
+   | `TIXORA_QR_SECRET` | Secret acak unik minimal 32 karakter | Kunci HMAC QR; wajib dan jangan commit ke Git |
+   | `TIXORA_PUBLIC_URL` | `https://tixora-xxxx.b4a.run` | URL publik HTTPS kanonis untuk QR e-ticket; wajib |
+   | `TIXORA_PAYMENT_SANDBOX` | `false` | Simulasi pembayaran harus nonaktif di production |
+   | `TIXORA_FORCE_HTTPS` | `true` | Set true hanya jika platform memaksa semua trafik publik melalui HTTPS |
 
 7. Klik **Create App** (Deploy).
 8. Tunggu Back4App menarik (*pull*) image dan memulai container.
+
+> **Catatan pembayaran:** TIXORA belum memiliki integrasi payment gateway sungguhan. Dalam production, pembelian tiket berbayar akan ditahan/ditolak dan tidak ada tombol simulasi. Jangan mengubah `TIXORA_PAYMENT_SANDBOX=true` pada production. Integrasikan provider resmi beserta verifikasi webhook sebelum mengaktifkan pembayaran live.
 9. Di tab **Logs**, Anda akan melihat output:
    ```text
    [TIXORA] Menyiapkan Apache untuk mendengarkan port 80...

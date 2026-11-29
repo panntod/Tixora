@@ -20,12 +20,30 @@ if ($origin !== '') {
 }
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
 // Handle preflight request (OPTIONS)
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit;
+}
+
+// Session dipakai sebagai autentikasi API. Semua operasi mutasi dari sesi login
+// wajib membawa token CSRF yang sama dengan token formulir HTML.
+require_once __DIR__ . '/helpers/AuthHelper.php';
+AuthHelper::initSession();
+
+$method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$stateChangingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
+if (in_array($method, $stateChangingMethods, true) && !empty($_SESSION['user'])) {
+    if (!AuthHelper::verifyCsrfRequest()) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Token keamanan tidak valid atau kedaluwarsa. Muat ulang halaman lalu coba lagi.'
+        ]);
+        exit;
+    }
 }
 
 // Panggil Controller yang dibutuhkan

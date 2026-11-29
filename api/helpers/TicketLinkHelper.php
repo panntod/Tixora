@@ -8,9 +8,9 @@ declare(strict_types=1);
  *   https://tixora.example.id/e-ticket?code=TXR-20261026-7E4E&s=3f9a...
  * Parameter "s" adalah tanda tangan HMAC dari kode tiket.
  *
- * Di production (APP_ENV=production ATAU di belakang proxy HTTPS):
- *   - TIXORA_QR_SECRET WAJIB diset (min 32 karakter). Tidak ada fallback.
- *   - TIXORA_PUBLIC_URL WAJIB diset. Tidak ada fallback ke HTTP_HOST.
+ * Di production (TIXORA_ENV/APP_ENV selain development/testing):
+ *   - TIXORA_QR_SECRET WAJIB diset (min 32 karakter acak). Tidak ada fallback.
+ *   - TIXORA_PUBLIC_URL HTTPS WAJIB diset. Tidak ada fallback ke header request.
  * Di development lokal, secret boleh dari file, public URL boleh dari HTTP_HOST.
  */
 class TicketLinkHelper
@@ -20,15 +20,37 @@ class TicketLinkHelper
 
     private static function isProduction(): bool
     {
-        if (getenv('APP_ENV') === 'production') {
-            return true;
-        }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
-            return true;
-        }
-        return !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    }
+        $developmentEnvironments = ['local', 'development', 'dev', 'testing', 'test'];
+        $configuredEnvironments = [];
 
+        foreach ([getenv('TIXORA_ENV'), getenv('APP_ENV')] as $value) {
+            if ($value === false || trim($value) === '') {
+                continue;
+            }
+            $environment = strtolower(trim($value));
+            $configuredEnvironments[] = $environment;
+            if (!in_array($environment, $developmentEnvironments, true)) {
+                return true;
+            }
+        }
+
+        $publicUrl = (string) (getenv('TIXORA_PUBLIC_URL') ?: '');
+        if (strtolower((string) parse_url($publicUrl, PHP_URL_SCHEME)) === 'https') {
+            return true;
+        }
+
+        $forceHttps = strtolower(trim((string) (getenv('TIXORA_FORCE_HTTPS') ?: 'false')));
+        if (in_array($forceHttps, ['true', '1', 'yes', 'on'], true)) {
+            return true;
+        }
+
+        if (class_exists('AuthHelper') && AuthHelper::isHttpsRequest()) {
+            return true;
+        }
+
+        // A missing environment is never assumed to be development.
+        return $configuredEnvironments === [];
+    }
     private static function secret(): string
     {
         if (self::$cachedSecret !== null) {
@@ -37,11 +59,20 @@ class TicketLinkHelper
 
         // 1. Environment (wajib untuk production)
         $env = getenv('TIXORA_QR_SECRET');
-        if ($env !== false && strlen($env) >= 32) {
+        if ($env !== false && strlen($env) >= 32
+            && !str_contains(strtolower($env), 'ganti_dengan')
+            && !str_contains(strtolower($env), 'replace-with')) {
             return self::$cachedSecret = $env;
         }
 
-        // 2. File lokal (dev only)
+        // Production never falls back to a repository/local file secret.
+        if (self::isProduction()) {
+            error_log('[TIXORA] FATAL: TIXORA_QR_SECRET wajib diset di production (min 32 karakter).');
+            http_response_code(500);
+            throw new RuntimeException('Konfigurasi keamanan QR belum siap. Hubungi administrator.');
+        }
+
+        // Development only: local secret file or generated ephemeral secret.
         $file = __DIR__ . '/../config/qr_secret.key';
         if (is_file($file)) {
             $val = trim((string) file_get_contents($file));
@@ -50,14 +81,7 @@ class TicketLinkHelper
             }
         }
 
-        // 3. Production: FAIL HARD, tidak ada fallback
-        if (self::isProduction()) {
-            error_log('[TIXORA] FATAL: TIXORA_QR_SECRET wajib diset di production (min 32 karakter).');
-            http_response_code(500);
-            throw new RuntimeException('Konfigurasi keamanan QR belum siap. Hubungi administrator.');
-        }
-
-        // 4. Dev lokal: generate + simpan file
+        // Generate a development-only secret
         $val = bin2hex(random_bytes(32));
         if (@file_put_contents($file, $val, LOCK_EX) !== false) {
             return self::$cachedSecret = $val;
@@ -78,28 +102,33 @@ class TicketLinkHelper
 
     public static function publicBaseUrl(): string
     {
-        // 1. Environment (wajib untuk production)
         $env = getenv('TIXORA_PUBLIC_URL');
-        if ($env !== false && $env !== '') {
-            return rtrim($env, '/');
+        if ($env !== false && trim($env) !== '') {
+            $url = rtrim(trim($env), '/');
+            $parts = parse_url($url);
+            if (!$parts || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['https', 'http'], true)
+                || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+                throw new RuntimeException('TIXORA_PUBLIC_URL harus berupa URL publik yang valid.');
+            }
+            if (self::isProduction() && strtolower((string) $parts['scheme']) !== 'https') {
+                throw new RuntimeException('TIXORA_PUBLIC_URL production wajib menggunakan HTTPS.');
+            }
+            return $url;
         }
 
-        // 2. Fallback aman: pakai host asli dari reverse proxy (Railway/Render, dll).
-        //    Tanda tangan QR (HMAC) tidak bergantung pada host, jadi ini tidak
-        //    melemahkan keamanan. Tetap disarankan set TIXORA_PUBLIC_URL.
-        $forwardedProto = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '';
-        $forwardedProto = strtolower(trim(explode(',', $forwardedProto)[0]));
-        $https = $forwardedProto === 'https'
-            || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-        $host = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $host = trim(explode(',', $host)[0]);
-        if (!preg_match('/^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$/', $host)) {
+        if (self::isProduction()) {
+            error_log('[TIXORA] FATAL: TIXORA_PUBLIC_URL wajib diset di production.');
+            http_response_code(500);
+            throw new RuntimeException('URL publik TIXORA belum dikonfigurasi. Hubungi administrator.');
+        }
+
+        // Development only: use the direct request host, never X-Forwarded-Host.
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+        if (!preg_match('/^[A-Za-z0-9.\\-]+(:[0-9]{1,5})?$/', $host)) {
             $host = 'localhost';
         }
-        if (self::isProduction()) {
-            error_log('[TIXORA] WARN: TIXORA_PUBLIC_URL belum diset, memakai host request untuk QR.');
-        }
-        return ($https ? 'https' : 'http') . '://' . $host . (defined('BASE_URL') ? BASE_URL : '');
+        $scheme = class_exists('AuthHelper') && AuthHelper::isHttpsRequest() ? 'https' : 'http';
+        return $scheme . '://' . $host . (defined('BASE_URL') ? BASE_URL : '');
     }
 
     public static function url(string $kodeTiket): string

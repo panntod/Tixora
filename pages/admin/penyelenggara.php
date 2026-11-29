@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$target) {
             $errorMsg = 'Akun penyelenggara tidak ditemukan.';
         } else {
-            $newState = !(bool)$target['is_active'];
+            $newState = !AuthHelper::isDatabaseBooleanTrue($target['is_active'] ?? false);
             $alasan   = trim($_POST['alasan'] ?? '');
 
             if (!$newState && $alasan === '') {
@@ -65,6 +65,10 @@ $stmt = $db->prepare("
 ");
 $stmt->execute(['role_id' => AuthHelper::ROLE_EVENT_OWNER]);
 $owners = $stmt->fetchAll();
+foreach ($owners as &$ownerRow) {
+    $ownerRow['is_active'] = AuthHelper::isDatabaseBooleanTrue($ownerRow['is_active'] ?? false);
+}
+unset($ownerRow);
 
 $totalCount    = count($owners);
 $menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();

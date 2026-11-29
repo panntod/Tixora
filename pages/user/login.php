@@ -84,11 +84,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMessage = 'Pengajuan akun Anda sedang ditinjau admin. Anda dapat masuk setelah akun disetujui.';
         } elseif (($user['status_pengajuan'] ?? null) === 'DITOLAK') {
             $errorMessage = 'Pengajuan akun Anda ditolak. Alasan: ' . ($user['alasan_penolakan_akun'] ?? 'Tidak memenuhi persyaratan.');
-        } elseif (isset($user['is_active']) && !$user['is_active']) {
+        } elseif (!AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false)) {
             $errorMessage = 'Akun Anda ditangguhkan. Alasan: ' . ($user['alasan_suspensi'] ?? 'Kebijakan Admin.');
         } else {
             $afterLogin = $_SESSION['after_login'] ?? null;
             session_regenerate_id(true);
+            unset($_SESSION['csrf_token']);
             unset($_SESSION['login_failed'], $_SESSION['login_locked_until'], $_SESSION['after_login'], $_SESSION['tujuan_login']);
             $_SESSION['user'] = [
                 'id' => $user['id'],

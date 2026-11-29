@@ -73,7 +73,7 @@ login -> jelajah-acara -> detail-acara -> pendaftaran -> pembayaran -> konfirmas
 ### Pembayaran
 
 - Kursi ditahan 24 jam (`PaymentHelper::PAYMENT_WINDOW_HOURS`). Pesanan yang lewat batas otomatis `KEDALUWARSA` dan tiketnya `BATAL` sehingga kursi kembali tersedia.
-- `PaymentHelper::SANDBOX = true`: pembayaran **disimulasikan** lewat tombol "Simulasikan pembayaran berhasil". Untuk gateway sungguhan (Midtrans/Xendit), panggil `PaymentHelper::markPaid()` dari endpoint webhook setelah memverifikasi tanda tangan notifikasi, lalu set `SANDBOX` ke `false`.
+- Simulasi pembayaran hanya dapat diaktifkan secara eksplisit pada environment `TIXORA_ENV=development` atau `testing` dengan `TIXORA_PAYMENT_SANDBOX=true`. Default/production selalu mematikan simulasi. `PaymentHelper::markPaid()` adalah jalur simulasi lokal, bukan endpoint pembayaran live. Integrasi gateway sungguhan harus memakai adapter dan verifikasi webhook resmi tersendiri.
 - Tiket berbayar tidak bisa dipesan lewat `POST /api/user/register-event` (endpoint itu hanya untuk tiket gratis).
 
 ### Perubahan database (hanya menambah)

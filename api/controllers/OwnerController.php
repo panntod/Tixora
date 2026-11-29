@@ -177,9 +177,9 @@ class OwnerController
             $bannerUrl = "default-" . $randomBanner;
         }
 
-        if (!$judulEvent || !$tanggalMulai || !$tanggalSelesai || !$namaTempat || !$kota) {
+        if (!$judulEvent || !$tanggalMulai || !$tanggalSelesai || !$namaTempat || !$kota || $kuota < 1) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Informasi utama event (Judul, Tanggal, Tempat, Kota) wajib diisi.']);
+            echo json_encode(['success' => false, 'message' => 'Informasi utama event wajib diisi dan kuota harus minimal 1.']);
             return;
         }
 
@@ -242,17 +242,26 @@ class OwnerController
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
 
         try {
-            $stmtCheck = $this->db->prepare("SELECT id, status_verifikasi FROM events WHERE id = :id AND owner_id = :owner_id");
+            $this->db->beginTransaction();
+
+            $stmtCheck = $this->db->prepare("
+                SELECT id, status_verifikasi, kuota
+                FROM events
+                WHERE id = :id AND owner_id = :owner_id
+                FOR UPDATE
+            ");
             $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
-            $event = $stmtCheck->fetch();
+            $event = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
             if (!$event) {
+                $this->db->rollBack();
                 http_response_code(404);
                 echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan atau akses ditolak.']);
                 return;
             }
 
             if (!in_array($event['status_verifikasi'], ['DRAF', 'DITOLAK'], true)) {
+                $this->db->rollBack();
                 http_response_code(400);
                 echo json_encode([
                     'success' => false,
@@ -261,36 +270,81 @@ class OwnerController
                 return;
             }
 
+            $newQuota = array_key_exists('kuota', $input) ? filter_var($input['kuota'], FILTER_VALIDATE_INT) : (int) $event['kuota'];
+            if ($newQuota === false || $newQuota < 1) {
+                $this->db->rollBack();
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => 'Kuota acara harus berupa bilangan bulat minimal 1.']);
+                return;
+            }
+
+            $stmtCount = $this->db->prepare("
+                SELECT COUNT(*) FROM tickets
+                WHERE event_id = :event_id AND status_tiket <> 'BATAL'
+            ");
+            $stmtCount->execute(['event_id' => $eventId]);
+            $occupiedSeats = (int) $stmtCount->fetchColumn();
+
+            if ($newQuota < $occupiedSeats) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Kuota baru tidak boleh lebih kecil daripada jumlah tiket aktif atau reservasi yang sedang menahan kuota (' . $occupiedSeats . ').'
+                ]);
+                return;
+            }
+
+            $categoryQuotaStmt = $this->db->prepare("
+                SELECT COALESCE(SUM(kuota), 0)
+                FROM ticket_categories WHERE event_id = :event_id
+            ");
+            $categoryQuotaStmt->execute(['event_id' => $eventId]);
+            $allocatedCategoryQuota = (int) $categoryQuotaStmt->fetchColumn();
+            if ($newQuota < $allocatedCategoryQuota) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Kuota baru tidak boleh lebih kecil daripada total alokasi kuota kategori (' . $allocatedCategoryQuota . ').'
+                ]);
+                return;
+            }
+
             $stmt = $this->db->prepare("
-                UPDATE events SET 
+                UPDATE events SET
                     judul_event = COALESCE(:judul_event, judul_event),
                     deskripsi = COALESCE(:deskripsi, deskripsi),
                     kategori = COALESCE(:kategori, kategori),
-                    kuota = COALESCE(:kuota, kuota),
+                    kuota = :kuota,
                     tanggal_mulai = COALESCE(:tanggal_mulai, tanggal_mulai),
                     tanggal_selesai = COALESCE(:tanggal_selesai, tanggal_selesai),
                     nama_tempat = COALESCE(:nama_tempat, nama_tempat),
                     kota = COALESCE(:kota, kota),
                     banner_url = COALESCE(:banner_url, banner_url),
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
+                WHERE id = :id AND owner_id = :owner_id
             ");
-
             $stmt->execute([
                 'judul_event' => $input['judul_event'] ?? $input['judulEvent'] ?? null,
                 'deskripsi' => $input['deskripsi'] ?? null,
                 'kategori' => $input['kategori'] ?? null,
-                'kuota' => isset($input['kuota']) ? (int) $input['kuota'] : null,
+                'kuota' => $newQuota,
                 'tanggal_mulai' => $input['tanggal_mulai'] ?? $input['tanggalMulai'] ?? null,
                 'tanggal_selesai' => $input['tanggal_selesai'] ?? $input['tanggalSelesai'] ?? null,
                 'nama_tempat' => $input['nama_tempat'] ?? $input['namaTempat'] ?? null,
                 'kota' => $input['kota'] ?? null,
                 'banner_url' => $input['banner_url'] ?? $input['bannerUrl'] ?? $input['posterUrl'] ?? null,
-                'id' => $eventId
+                'id' => $eventId,
+                'owner_id' => $this->ownerId
             ]);
 
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Detail draf acara berhasil diperbarui.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             http_response_code(500);
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui draf acara. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -359,18 +413,44 @@ class OwnerController
         }
 
         try {
+            $this->db->beginTransaction();
+
+            // Serialize category quota allocation with event registrations.
+            $eventStmt = $this->db->prepare("
+                SELECT kuota FROM events
+                WHERE id = :event_id AND owner_id = :owner_id
+                FOR UPDATE
+            ");
+            $eventStmt->execute(['event_id' => $eventId, 'owner_id' => $this->ownerId]);
+            $eventQuota = $eventStmt->fetchColumn();
+            if ($eventQuota === false) {
+                $this->db->rollBack();
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan atau akses ditolak.']);
+                return;
+            }
+
+            $sumStmt = $this->db->prepare('SELECT COALESCE(SUM(kuota), 0) FROM ticket_categories WHERE event_id = :event_id');
+            $sumStmt->execute(['event_id' => $eventId]);
+            $allocatedQuota = (int) $sumStmt->fetchColumn();
+
+            if ($allocatedQuota + $kuota > (int) $eventQuota) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Total kuota seluruh kategori tidak boleh melebihi kuota acara. Sisa alokasi kategori: ' . max(0, (int) $eventQuota - $allocatedQuota) . '.'
+                ]);
+                return;
+            }
+
             $stmt = $this->db->prepare("
-                INSERT INTO ticket_categories (event_id, nama_kategori, kuota, wajib_ktm, harga)
-                VALUES (:event_id, :nama_kategori, :kuota, :wajib_ktm, :harga)
+                INSERT INTO ticket_categories
+                    (event_id, nama_kategori, kuota, wajib_ktm, harga, mulai_dijual, berakhir_dijual)
+                VALUES
+                    (:event_id, :nama_kategori, :kuota, :wajib_ktm, :harga, :mulai_jual, :berakhir)
                 RETURNING id
             ");
-            $stmt = $this->db->prepare("
-    INSERT INTO ticket_categories
-        (event_id, nama_kategori, kuota, wajib_ktm, harga, mulai_dijual, berakhir_dijual)
-    VALUES
-        (:event_id, :nama_kategori, :kuota, :wajib_ktm, :harga, :mulai_jual, :berakhir)
-    RETURNING id
-");
             $stmt->execute([
                 'event_id' => $eventId,
                 'nama_kategori' => $namaKategori,
@@ -381,9 +461,13 @@ class OwnerController
                 'berakhir' => ($berakhir === '' || $berakhir === null) ? null : $berakhir,
             ]);
 
+            $this->db->commit();
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Kategori tiket berhasil ditambahkan.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             http_response_code(500);
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal menambah kategori tiket. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -691,25 +775,75 @@ class OwnerController
         }
 
         try {
+            $this->db->beginTransaction();
+
+            // Initial ownership lookup without a row lock.
             $stmtCheck = $this->db->prepare("
                 SELECT t.id FROM tickets t
                 JOIN events e ON t.event_id = e.id
                 WHERE t.id = :ticket_id AND e.owner_id = :owner_id
             ");
             $stmtCheck->execute(['ticket_id' => $ticketId, 'owner_id' => $this->ownerId]);
-            if (!$stmtCheck->fetch()) {
-                http_response_code(403);
+            if (!$stmtCheck->fetchColumn()) {
+                $this->db->rollBack();
+                http_response_code(404);
                 echo json_encode(['success' => false, 'message' => 'Tiket tidak ditemukan atau akses ditolak.']);
                 return;
             }
 
-            $stmtUpdate = $this->db->prepare("
-                UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP WHERE id = :id
+            // Lock payment before ticket, matching PaymentHelper's lock order.
+            $paymentStmt = $this->db->prepare("
+                SELECT id
+                FROM payments
+                WHERE ticket_id = :ticket_id AND status = 'MENUNGGU'
+                FOR UPDATE
             ");
-            $stmtUpdate->execute(['id' => $ticketId]);
+            $paymentStmt->execute(['ticket_id' => $ticketId]);
+            $pendingPaymentId = $paymentStmt->fetchColumn();
 
+            $ticketLock = $this->db->prepare("
+                SELECT t.status_tiket
+                FROM tickets t
+                JOIN events e ON e.id = t.event_id
+                WHERE t.id = :ticket_id AND e.owner_id = :owner_id
+                FOR UPDATE OF t
+            ");
+            $ticketLock->execute(['ticket_id' => $ticketId, 'owner_id' => $this->ownerId]);
+            $ticketStatus = $ticketLock->fetchColumn();
+
+            if ($ticketStatus === false) {
+                $this->db->rollBack();
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Tiket tidak ditemukan atau akses ditolak.']);
+                return;
+            }
+            if ($ticketStatus === 'BATAL') {
+                $this->db->commit();
+                echo json_encode(['success' => true, 'message' => 'Tiket sudah dibatalkan sebelumnya.']);
+                return;
+            }
+
+            if ($pendingPaymentId) {
+                $this->db->prepare("
+                    UPDATE payments
+                    SET status = CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 'KEDALUWARSA' ELSE 'DIBATALKAN' END,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :id AND status = 'MENUNGGU'
+                ")->execute(['id' => $pendingPaymentId]);
+            }
+
+            $this->db->prepare("
+                UPDATE tickets
+                SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND status_tiket <> 'BATAL'
+            ")->execute(['id' => $ticketId]);
+
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Tiket peserta berhasil dibatalkan.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             http_response_code(500);
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             echo json_encode(['success' => false, 'message' => 'Gagal membatalkan tiket. Terjadi kesalahan pada server, silakan coba lagi.']);

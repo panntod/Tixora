@@ -204,16 +204,18 @@ class UserController
         }
 
         require_once __DIR__ . '/../helpers/PaymentHelper.php';
+        require_once __DIR__ . '/../helpers/EventHelper.php';
 
         try {
-            PaymentHelper::ensureSchema($this->db);
+            EventHelper::ensureSchema($this->db);
             PaymentHelper::expireOverdue($this->db);
 
             $this->db->beginTransaction();
 
             // 1. Kunci baris event untuk mencegah race condition (kuota penuh bersamaan)
             $stmtEvent = $this->db->prepare("
-                SELECT id, kuota, status_verifikasi, tanggal_selesai, (tanggal_selesai < CURRENT_TIMESTAMP) AS sudah_selesai
+                SELECT id, kuota, status_verifikasi, tanggal_selesai,
+                       CASE WHEN tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS sudah_selesai
                 FROM events
                 WHERE id = :event_id FOR UPDATE
             ");
@@ -258,7 +260,7 @@ class UserController
                     throw new DomainException('Pilih kategori tiket terlebih dahulu (ticket_category_id).');
                 }
                 $stmtCat = $this->db->prepare("
-                    SELECT id, nama_kategori, kuota, harga
+                    SELECT id, nama_kategori, kuota, harga, mulai_dijual, berakhir_dijual
                     FROM ticket_categories
                     WHERE id = :id AND event_id = :event_id FOR UPDATE
                 ");
@@ -269,6 +271,13 @@ class UserController
                 }
                 if ((float) $cat['harga'] > 0) {
                     throw new DomainException('Kategori tiket ini berbayar. Silakan pesan melalui halaman pendaftaran agar dapat membayar.');
+                }
+                $today = date('Y-m-d');
+                if (!empty($cat['mulai_dijual']) && $today < $cat['mulai_dijual']) {
+                    throw new DomainException('Penjualan kategori tiket ini belum dibuka.');
+                }
+                if (!empty($cat['berakhir_dijual']) && $today > $cat['berakhir_dijual']) {
+                    throw new DomainException('Penjualan kategori tiket ini sudah ditutup.');
                 }
                 $stmtCatCount = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE ticket_category_id = :id AND status_tiket != 'BATAL'");
                 $stmtCatCount->execute(['id' => $cat['id']]);
@@ -336,6 +345,19 @@ class UserController
             }
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (PDOException $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            $constraint = (string) ($e->errorInfo[2] ?? $e->getMessage());
+            if ($e->getCode() === '23505' && str_contains($constraint, 'uq_tickets_one_per_user_event')) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Anda sudah terdaftar dalam event ini.']);
+                return;
+            }
+            error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Pendaftaran gagal diproses. Silakan coba lagi.']);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();

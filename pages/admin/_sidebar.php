@@ -40,7 +40,10 @@ $menungguCount = (int)($menungguCount ?? 0);
 
     <a class="side-item" href="<?= BASE_URL ?>/jelajah-acara">Jelajah Acara</a>
 
-    <a class="side-item" href="<?= BASE_URL ?>/logout" style="color:#B91C1C">Keluar</a>
+    <form method="POST" action="<?= BASE_URL ?>/logout" style="margin:0">
+        <?= ViewHelper::csrfField() ?>
+        <button type="submit" class="side-item" style="width:100%;text-align:left;border:0;background:transparent;color:#B91C1C;cursor:pointer">Keluar</button>
+    </form>
 
     <div class="side-user">
         <b><?= htmlspecialchars($admin['nama'] ?? '') ?></b>

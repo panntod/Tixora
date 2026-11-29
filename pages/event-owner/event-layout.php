@@ -144,7 +144,10 @@ final class EO
             $html .= '<a href="' . $href . '" class="side-item' . ($key === $active ? ' side-item-active' : '')
                 . '" style="text-decoration:none">' . $label . '</a>';
         }
-        $html .= '<a href="' . BASE_URL . '/logout" class="side-item" style="text-decoration:none;color:#B91C1C">Keluar</a>';
+        $html .= '<form method="POST" action="' . BASE_URL . '/logout" style="margin:0">'
+            . '<input type="hidden" name="csrf_token" value="' . self::e(AuthHelper::generateCsrfToken()) . '">'
+            . '<button type="submit" class="side-item" style="width:100%;text-align:left;border:0;background:transparent;color:#B91C1C;cursor:pointer">Keluar</button>'
+            . '</form>';
         $html .= '<div class="side-user"><b>' . self::e($owner['nama'] ?? '') . '</b>'
             . 'Penyelenggara</div></aside>';
         return $html;
@@ -180,6 +183,7 @@ final class EO
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta charset="utf-8">
+    <meta name="csrf-token" content="<?= self::e(AuthHelper::generateCsrfToken()) ?>">
     <title>TIXORA — Organizer — <?= self::e($crumbLast !== '' ? $crumbLast : 'Ringkasan Acara') ?></title>
     <link rel="stylesheet" href="<?= BASE_URL ?>/event-owner/styles.css">
 </head>
@@ -223,7 +227,7 @@ final class EO
                 const res = await fetch('<?= BASE_URL ?>/api/owner/' + path, {
                     method: method,
                     credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
                     body: data ? JSON.stringify(data) : undefined
                 });
                 const json = await res.json().catch(() => ({}));

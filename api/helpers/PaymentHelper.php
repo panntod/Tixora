@@ -11,28 +11,70 @@ declare(strict_types=1);
  * Tiket yang menunggu pembayaran tetap menahan kursi (kuota menghitung semua status selain BATAL),
  * sehingga tiket yang kedaluwarsa dijadikan BATAL agar kursinya kembali tersedia.
  *
- * Gateway: SANDBOX = true berarti pembayaran disimulasikan (tombol "Simulasikan pembayaran berhasil").
- * Untuk gateway sungguhan (mis. Midtrans/Xendit), panggil PaymentHelper::markPaid() dari endpoint
- * webhook setelah memverifikasi tanda tangan notifikasi, lalu set SANDBOX menjadi false.
+ * Simulasi hanya tersedia pada environment development/testing yang diaktifkan secara eksplisit.
+ * Belum ada payment gateway sungguhan; markPaid() hanya menerima simulasi lokal dan menolak
+ * pemanggilan pada production. Integrasi gateway kelak harus memakai adapter/webhook terverifikasi
+ * tersendiri, bukan memanggil jalur simulasi ini.
  */
 class PaymentHelper
 {
     /**
-     * Mode simulasi pembayaran (belum ada gateway sungguhan).
-     *
-     * AKTIF secara bawaan, supaya tombol "Simulasikan pembayaran berhasil" muncul selama tahap testing.
-     * Matikan dengan env TIXORA_PAYMENT_SANDBOX=false (juga: 0, off, no) SEBELUM memakai gateway sungguhan;
-     * jika tidak, siapa pun bisa "membayar" pesanannya sendiri tanpa transfer.
+     * Mode simulasi hanya boleh aktif bila environment secara eksplisit development/test
+     * DAN TIXORA_PAYMENT_SANDBOX=true. Environment yang tidak dikenal/default dianggap production.
      */
-    public static function isSandbox(): bool
+    public static function isProduction(): bool
     {
-        $value = getenv('TIXORA_PAYMENT_SANDBOX');
-        if ($value === false || trim($value) === '') {
+        $developmentEnvironments = ['local', 'development', 'dev', 'testing', 'test'];
+        $configuredEnvironments = [];
+
+        foreach ([getenv('TIXORA_ENV'), getenv('APP_ENV')] as $value) {
+            if ($value === false || trim($value) === '') {
+                continue;
+            }
+            $environment = strtolower(trim($value));
+            $configuredEnvironments[] = $environment;
+            if (!in_array($environment, $developmentEnvironments, true)) {
+                return true;
+            }
+        }
+
+        $publicUrl = (string) (getenv('TIXORA_PUBLIC_URL') ?: '');
+        if (strtolower((string) parse_url($publicUrl, PHP_URL_SCHEME)) === 'https') {
             return true;
         }
-        return !in_array(strtolower(trim($value)), ['false', '0', 'off', 'no'], true);
+
+        $forceHttps = strtolower(trim((string) (getenv('TIXORA_FORCE_HTTPS') ?: 'false')));
+        if (in_array($forceHttps, ['true', '1', 'yes', 'on'], true)) {
+            return true;
         }
-        
+
+        if (class_exists('AuthHelper') && AuthHelper::isHttpsRequest()) {
+            return true;
+        }
+
+        // A missing environment is never assumed to be development.
+        return $configuredEnvironments === [];
+    }
+    public static function isSandbox(): bool
+    {
+        if (self::isProduction()) {
+            return false;
+        }
+
+        $value = getenv('TIXORA_PAYMENT_SANDBOX');
+        return $value !== false
+            && in_array(strtolower(trim($value)), ['true', '1', 'yes', 'on'], true);
+    }
+
+    /**
+     * Belum ada payment gateway sungguhan yang diintegrasikan.
+     * Jangan tampilkan metode pembayaran tiruan sebagai jalur pembayaran live.
+     */
+    public static function isLiveGatewayConfigured(): bool
+    {
+        return false;
+    }
+
     public const PAYMENT_WINDOW_HOURS = 24;
 
     /** kode => [label, prefix nomor, jenis] */
@@ -88,21 +130,25 @@ class PaymentHelper
     {
         $db->exec("
             WITH expired AS (
-                UPDATE payments
+                UPDATE payments p
                 SET status = 'KEDALUWARSA', updated_at = CURRENT_TIMESTAMP
-                WHERE status = 'MENUNGGU' AND batas_waktu < CURRENT_TIMESTAMP
-                RETURNING ticket_id
+                FROM tickets t
+                WHERE t.id = p.ticket_id
+                  AND p.status = 'MENUNGGU'
+                  AND p.batas_waktu < CURRENT_TIMESTAMP
+                  AND t.status_tiket = 'MENUNGGU_PEMBAYARAN'
+                RETURNING p.ticket_id
             )
-            UPDATE tickets
+            UPDATE tickets t
             SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
-            WHERE status_tiket = 'MENUNGGU_PEMBAYARAN'
-              AND id IN (SELECT ticket_id FROM expired)
+            WHERE t.id IN (SELECT ticket_id FROM expired)
+              AND t.status_tiket = 'MENUNGGU_PEMBAYARAN'
         ");
     }
 
     public static function generateOrderId(): string
     {
-        return 'ORD-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        return 'ORD-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(8)));
     }
 
     public static function generatePaymentCode(string $method): string
@@ -154,51 +200,86 @@ class PaymentHelper
      */
     public static function markPaid(PDO $db, string $orderId, string $userId): string
     {
+        // Method ini hanya untuk simulasi lokal; tidak menerima bukti pembayaran dari browser.
+        if (!self::isSandbox()) {
+            return 'SANDBOX_DISABLED';
+        }
+
         $db->beginTransaction();
         try {
             $stmt = $db->prepare("
-                SELECT id, ticket_id, status, metode, (batas_waktu < CURRENT_TIMESTAMP) AS lewat
+                SELECT id, ticket_id, status, metode, CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS lewat
                 FROM payments
                 WHERE order_id = :order_id AND user_id = :user_id
                 FOR UPDATE
             ");
             $stmt->execute(['order_id' => $orderId, 'user_id' => $userId]);
-            $payment = $stmt->fetch();
+            $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$payment) {
                 $db->rollBack();
                 return 'NOT_FOUND';
             }
+
+            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id FOR UPDATE");
+            $ticketStmt->execute(['id' => $payment['ticket_id']]);
+            $ticketStatus = $ticketStmt->fetchColumn();
+
             if ($payment['status'] === 'BERHASIL') {
                 $db->commit();
-                return 'PAID';
+                return in_array($ticketStatus, ['AKTIF', 'SUDAH_PAKAI'], true) ? 'PAID' : 'INCONSISTENT';
             }
             if ($payment['status'] === 'DIBATALKAN') {
                 $db->rollBack();
-                return 'CANCELLED';
+                return $ticketStatus === 'BATAL' ? 'CANCELLED' : 'INCONSISTENT';
             }
             if ($payment['status'] === 'KEDALUWARSA' || $payment['lewat']) {
-                $db->rollBack();
-                self::expireOverdue($db);
+                if ($payment['status'] === 'KEDALUWARSA' && $ticketStatus === 'BATAL') {
+                    $db->commit();
+                    return 'EXPIRED';
+                }
+                if ($ticketStatus !== 'MENUNGGU_PEMBAYARAN') {
+                    $db->rollBack();
+                    return 'INCONSISTENT';
+                }
+
+                $db->prepare("
+                    UPDATE payments SET status = 'KEDALUWARSA', updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :id AND status = 'MENUNGGU'
+                ")->execute(['id' => $payment['id']]);
+                $db->prepare("
+                    UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
+                ")->execute(['id' => $payment['ticket_id']]);
+
+                $db->commit();
                 return 'EXPIRED';
             }
-            if (empty($payment['metode'])) {
-                // Metode belum dipilih: tidak boleh dibayar.
+            if (empty($payment['metode']) || $ticketStatus !== 'MENUNGGU_PEMBAYARAN') {
                 $db->rollBack();
-                return 'NOT_FOUND';
+                return 'INCONSISTENT';
             }
 
-            $db->prepare("
+            $updatePayment = $db->prepare("
                 UPDATE payments
                 SET status = 'BERHASIL', dibayar_pada = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
-            ")->execute(['id' => $payment['id']]);
+                WHERE id = :id AND status = 'MENUNGGU' AND batas_waktu >= CURRENT_TIMESTAMP
+            ");
+            $updatePayment->execute(['id' => $payment['id']]);
+            if ($updatePayment->rowCount() !== 1) {
+                $db->rollBack();
+                return 'EXPIRED';
+            }
 
-            $db->prepare("
+            $updateTicket = $db->prepare("
                 UPDATE tickets
                 SET status_tiket = 'AKTIF', updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
-            ")->execute(['id' => $payment['ticket_id']]);
+            ");
+            $updateTicket->execute(['id' => $payment['ticket_id']]);
+            if ($updateTicket->rowCount() !== 1) {
+                throw new RuntimeException('Status tiket berubah saat aktivasi pembayaran.');
+            }
 
             $db->commit();
             return 'PAID';
@@ -216,28 +297,39 @@ class PaymentHelper
         $db->beginTransaction();
         try {
             $stmt = $db->prepare("
-                SELECT id, ticket_id, status FROM payments
+                SELECT id, ticket_id, status, CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS lewat
+                FROM payments
                 WHERE order_id = :order_id AND user_id = :user_id
                 FOR UPDATE
             ");
             $stmt->execute(['order_id' => $orderId, 'user_id' => $userId]);
-            $payment = $stmt->fetch();
+            $payment = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$payment || $payment['status'] !== 'MENUNGGU') {
                 $db->rollBack();
                 return false;
             }
 
+            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id FOR UPDATE");
+            $ticketStmt->execute(['id' => $payment['ticket_id']]);
+            if ($ticketStmt->fetchColumn() !== 'MENUNGGU_PEMBAYARAN') {
+                $db->rollBack();
+                return false;
+            }
+
+            $newStatus = $payment['lewat'] ? 'KEDALUWARSA' : 'DIBATALKAN';
             $db->prepare("
-                UPDATE payments SET status = 'DIBATALKAN', updated_at = CURRENT_TIMESTAMP WHERE id = :id
-            ")->execute(['id' => $payment['id']]);
+                UPDATE payments SET status = :status, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND status = 'MENUNGGU'
+            ")->execute(['status' => $newStatus, 'id' => $payment['id']]);
+
             $db->prepare("
                 UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
             ")->execute(['id' => $payment['ticket_id']]);
 
             $db->commit();
-            return true;
+            return $newStatus === 'DIBATALKAN';
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
@@ -245,4 +337,5 @@ class PaymentHelper
             throw $e;
         }
     }
+
 }

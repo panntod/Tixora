@@ -188,7 +188,7 @@ class AuthController
         }
 
         // Cek status aktif akun (Suspensi)
-        if (isset($user['is_active']) && !$user['is_active']) {
+        if (!AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false)) {
             http_response_code(403);
             echo json_encode([
                 'success' => false,
@@ -199,6 +199,8 @@ class AuthController
 
         // Regenerasi session ID untuk pencegahan Session Hijacking / Fixation
         session_regenerate_id(true);
+        // Token CSRF harus terikat pada sesi baru setelah autentikasi berhasil.
+        unset($_SESSION['csrf_token']);
 
         $_SESSION['user'] = [
             'id' => $user['id'],
@@ -224,23 +226,7 @@ class AuthController
      */
     public function logout(): void
     {
-        AuthHelper::initSession();
-        $_SESSION = [];
-
-        if (ini_get("session.use_cookies")) {
-            $params = session_get_cookie_params();
-            setcookie(
-                session_name(),
-                '',
-                time() - 42000,
-                $params["path"],
-                $params["domain"],
-                $params["secure"],
-                $params["httponly"]
-            );
-        }
-
-        session_destroy();
+        AuthHelper::destroySession();
         echo json_encode(['success' => true, 'message' => 'Logout berhasil.']);
     }
 }

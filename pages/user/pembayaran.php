@@ -9,7 +9,7 @@ PaymentHelper::expireOverdue($db);
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
 
 $orderId = trim($_GET['order'] ?? $_POST['order'] ?? '');
-if (!preg_match('/^ORD-\d{8}-[0-9A-F]{6}$/', $orderId)) {
+if (!preg_match('/^ORD-\d{8}-(?:[0-9A-F]{6}|[0-9A-F]{16})$/', $orderId)) {
     header('Location: ' . BASE_URL . '/tiket-saya');
     exit;
 }
@@ -30,7 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errorMessage = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } elseif ($action === 'pilih_metode') {
         $metode = $_POST['metode'] ?? '';
-        if ($order['status'] !== 'MENUNGGU') {
+        if (!PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()) {
+            $errorMessage = 'Pembayaran online belum tersedia karena payment gateway resmi belum diintegrasikan.';
+        } elseif ($order['status'] !== 'MENUNGGU') {
             $errorMessage = 'Pesanan ini sudah tidak dapat diubah.';
         } elseif (!isset(PaymentHelper::METHODS[$metode])) {
             $errorMessage = 'Pilih salah satu metode pembayaran.';
@@ -119,6 +121,19 @@ $sisaDetik = max(0, (int)$order['sisa_detik']);
                                 <a href="<?= BASE_URL ?>/detail-acara?id=<?= htmlspecialchars($order['event_id']) ?>" class="button button-large primary-button" style="text-decoration:none">Pesan lagi</a>
                                 <a href="<?= BASE_URL ?>/tiket-saya" class="button button-large secondary-button" style="text-decoration:none">Tiket saya</a>
                             </div>
+                        </div>
+
+                    <?php elseif (!PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()): ?>
+                        <div class="card stack gap-16">
+                            <h2 class="card-title">Pembayaran belum tersedia</h2>
+                            <p class="slate">TIXORA belum terhubung dengan payment gateway resmi. Nomor pembayaran contoh tidak dapat digunakan untuk transfer dan tiket tidak dapat diaktifkan melalui halaman ini.</p>
+                            <p class="help">Reservasi akan tetap menahan kuota sampai batas waktu pembayaran berakhir, atau Anda dapat membatalkannya sekarang.</p>
+                            <form method="POST" action="<?= htmlspecialchars($self) ?>" onsubmit="return confirm('Batalkan pesanan ini? Kursi Anda akan dilepas.')">
+                                <?= ViewHelper::csrfField() ?>
+                                <input type="hidden" name="action" value="batal">
+                                <input type="hidden" name="order" value="<?= htmlspecialchars($orderId) ?>">
+                                <button type="submit" class="button ghost-button" style="cursor:pointer;color:#B91C1C">Batalkan pesanan</button>
+                            </form>
                         </div>
 
                     <?php elseif ($pilihMetode): ?>

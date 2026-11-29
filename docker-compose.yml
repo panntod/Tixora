@@ -12,8 +12,12 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL:-}
       - AUTO_MIGRATE=${AUTO_MIGRATE:-true}
-      - TIXORA_QR_SECRET=${TIXORA_QR_SECRET:-tixora-local-dev-secret-key-32chars}
-      - TIXORA_PAYMENT_SANDBOX=${TIXORA_PAYMENT_SANDBOX:-true}
+      - TIXORA_ENV=${TIXORA_ENV:-production}
+      - TIXORA_QR_SECRET=${TIXORA_QR_SECRET:-}
+      - TIXORA_PUBLIC_URL=${TIXORA_PUBLIC_URL:-}
+      - TIXORA_TRUSTED_PROXIES=${TIXORA_TRUSTED_PROXIES:-}
+      - TIXORA_FORCE_HTTPS=${TIXORA_FORCE_HTTPS:-false}
+      - TIXORA_PAYMENT_SANDBOX=${TIXORA_PAYMENT_SANDBOX:-false}
     volumes:
       - uploads_data:/var/www/html/api/public/uploads
 

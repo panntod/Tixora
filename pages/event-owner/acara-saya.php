@@ -51,6 +51,7 @@ $totalSemua = array_sum($rawCounts);
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta charset="utf-8">
+    <meta name="csrf-token" content="<?= htmlspecialchars(AuthHelper::generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
     <title>TIXORA — Organizer — Acara Saya</title>
     <link rel="stylesheet" href="<?= BASE_URL ?>/event-owner/styles.css">
 </head>
@@ -170,7 +171,11 @@ $totalSemua = array_sum($rawCounts);
             if (!ok) return;
             btn.disabled = true;
             try {
-                const res = await fetch('<?= BASE_URL ?>/api/owner/submit-event/' + btn.dataset.id, { method: 'PATCH', credentials: 'same-origin' });
+                const res = await fetch('<?= BASE_URL ?>/api/owner/submit-event/' + btn.dataset.id, {
+                    method: 'PATCH',
+                    credentials: 'same-origin',
+                    headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' }
+                });
                 const json = await res.json().catch(() => ({}));
                 if (res.ok && json.success !== false) { location.reload(); return; }
                 alert(json.message || 'Gagal mengajukan acara.');
