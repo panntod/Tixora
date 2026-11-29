@@ -22,39 +22,48 @@ class PaymentHelper
      * Mode simulasi hanya boleh aktif bila environment secara eksplisit development/test
      * DAN TIXORA_PAYMENT_SANDBOX=true. Environment yang tidak dikenal/default dianggap production.
      */
+
     public static function isProduction(): bool
     {
-        $developmentEnvironments = ['local', 'development', 'dev', 'testing', 'test'];
+        // Sandbox hanya boleh digunakan pada environment
+        // yang secara eksplisit diizinkan.
+        $allowedEnvironments = [
+            'local',
+            'development',
+            'dev',
+            'testing',
+            'test',
+            'staging',
+        ];
+
         $configuredEnvironments = [];
 
         foreach ([getenv('TIXORA_ENV'), getenv('APP_ENV')] as $value) {
             if ($value === false || trim($value) === '') {
                 continue;
             }
+
             $environment = strtolower(trim($value));
             $configuredEnvironments[] = $environment;
-            if (!in_array($environment, $developmentEnvironments, true)) {
+
+            // Jika salah satu environment tidak dikenal atau production,
+            // aplikasi tetap dianggap production.
+            if (!in_array($environment, $allowedEnvironments, true)) {
                 return true;
             }
         }
 
-        $publicUrl = (string) (getenv('TIXORA_PUBLIC_URL') ?: '');
-        if (strtolower((string) parse_url($publicUrl, PHP_URL_SCHEME)) === 'https') {
+        // Environment yang tidak dikonfigurasi dianggap production.
+        if ($configuredEnvironments === []) {
             return true;
         }
 
-        $forceHttps = strtolower(trim((string) (getenv('TIXORA_FORCE_HTTPS') ?: 'false')));
-        if (in_array($forceHttps, ['true', '1', 'yes', 'on'], true)) {
-            return true;
-        }
-
-        if (class_exists('AuthHelper') && AuthHelper::isHttpsRequest()) {
-            return true;
-        }
-
-        // A missing environment is never assumed to be development.
-        return $configuredEnvironments === [];
+        // Environment staging boleh menggunakan HTTPS.
+        // HTTPS tidak otomatis mematikan sandbox jika environment
+        // sudah dinyatakan secara eksplisit sebagai staging.
+        return false;
     }
+
     public static function isSandbox(): bool
     {
         if (self::isProduction()) {
@@ -79,10 +88,10 @@ class PaymentHelper
 
     /** kode => [label, prefix nomor, jenis] */
     public const METHODS = [
-        'VA_BCA'     => ['label' => 'BCA Virtual Account',     'prefix' => '80777', 'type' => 'Nomor Virtual Account'],
-        'VA_BNI'     => ['label' => 'BNI Virtual Account',     'prefix' => '8810',  'type' => 'Nomor Virtual Account'],
+        'VA_BCA' => ['label' => 'BCA Virtual Account', 'prefix' => '80777', 'type' => 'Nomor Virtual Account'],
+        'VA_BNI' => ['label' => 'BNI Virtual Account', 'prefix' => '8810', 'type' => 'Nomor Virtual Account'],
         'VA_MANDIRI' => ['label' => 'Mandiri Virtual Account', 'prefix' => '88608', 'type' => 'Nomor Virtual Account'],
-        'EWALLET'    => ['label' => 'E-Wallet',                'prefix' => '0812',  'type' => 'Nomor Tagihan E-Wallet'],
+        'EWALLET' => ['label' => 'E-Wallet', 'prefix' => '0812', 'type' => 'Nomor Tagihan E-Wallet'],
     ];
 
     public static function isUuid(string $value): bool
