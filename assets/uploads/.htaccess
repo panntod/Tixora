@@ -1,0 +1,10 @@
+# Uploaded files are static media only. Never execute server-side scripts here.
+Options -Indexes -ExecCGI
+<FilesMatch "\\.(?i:php[0-9]?|phtml|phar|cgi|pl|py|sh|asp|aspx|jsp)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=2592000"
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>
