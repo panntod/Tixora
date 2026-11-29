@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../../api/helpers/EventHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventWorkflowHelper.php' : __DIR__ . '/../../../api/helpers/EventWorkflowHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -20,23 +21,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'ajukan'
         $topError = 'Lengkapi bagian yang bertanda "Perlu dilengkapi" sebelum mengajukan.';
     } else {
         try {
-            $db->beginTransaction();
-            $upd = $db->prepare("
-                UPDATE events
-                SET status_verifikasi = 'MENUNGGU_TINJAUAN', alasan_penolakan = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND owner_id = :owner AND status_verifikasi IN ('DRAF', 'DITOLAK')");
-            $upd->execute(['id' => $eventId, 'owner' => $owner['id']]);
-            if ($upd->rowCount() === 1) {
-                $db->prepare("INSERT INTO event_submission_logs (event_id, status, catatan)
-                              VALUES (:id, 'MENUNGGU_TINJAUAN', 'Acara diajukan untuk peninjauan admin.')")
-                    ->execute(['id' => $eventId]);
-            }
-            $db->commit();
+            EventWorkflowHelper::transition(
+                $db, $eventId, (string) $owner['id'], AuthHelper::ROLE_EVENT_OWNER, 'MENUNGGU_TINJAUAN'
+            );
             EventHelper::redirect(BASE_URL . '/event-owner/acara-saya?diajukan=1');
-        } catch (PDOException $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
+        } catch (EventWorkflowException $e) {
+            $topError = $e->getMessage();
+        } catch (Throwable $e) {
             error_log('[TIXORA] buat-acara langkah 4: ' . $e->getMessage());
             $topError = 'Acara gagal diajukan karena kesalahan server. Silakan coba lagi.';
         }

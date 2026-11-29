@@ -60,17 +60,30 @@ class UploadHelper {
             throw new Exception('Ukuran berkas terlalu besar. Maksimal 2MB.');
         }
 
-        // 3. Validasi tipe MIME asli menggunakan Fileinfo (Mencegah pemalsuan ekstensi)
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mimeType = $finfo->file($file['tmp_name']);
-
-        if (!in_array($mimeType, $this->allowedMimeTypes, true)) {
-            throw new Exception('Tipe berkas tidak diizinkan. Hanya format JPEG, PNG, dan WebP yang diperbolehkan.');
+        // 3. Validasi MIME dari isi file dan pastikan payload benar-benar gambar yang dapat dibaca.
+        $tmpName = (string) ($file['tmp_name'] ?? '');
+        if ($tmpName === '' || !is_file($tmpName) || !is_uploaded_file($tmpName)) {
+            throw new Exception('Berkas unggahan tidak berasal dari proses upload yang sah.');
         }
 
-        // 4. Generate nama file unik yang aman (Clean Unique Filename)
-        $extension = pathinfo($file['name'], PATHINFO_EXTENSION);
-        $safeFilename = sprintf('banner_%s_%s.%s', date('YmdHis'), bin2hex(random_bytes(4)), strtolower($extension));
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mimeType = $finfo->file($tmpName);
+        $extensionsByMime = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        ];
+        if (!isset($extensionsByMime[$mimeType]) || !in_array($mimeType, $this->allowedMimeTypes, true)) {
+            throw new Exception('Tipe berkas tidak diizinkan. Hanya format JPEG, PNG, dan WebP yang diperbolehkan.');
+        }
+        $imageInfo = @getimagesize($tmpName);
+        if ($imageInfo === false || ($imageInfo['mime'] ?? '') !== $mimeType) {
+            throw new Exception('Isi berkas bukan gambar yang valid.');
+        }
+
+        // 4. Ekstensi ditentukan dari MIME server, bukan nama file dari browser.
+        $extension = $extensionsByMime[$mimeType];
+        $safeFilename = sprintf('banner_%s_%s.%s', date('YmdHis'), bin2hex(random_bytes(8)), $extension);
         $destination = $this->uploadDir . $safeFilename;
 
         // 5. Pindahkan berkas dari direktori temporary ke direktori tujuan permanen

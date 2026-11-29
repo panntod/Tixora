@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
+require_once __DIR__ . '/../../api/helpers/EventWorkflowHelper.php';
 require_once __DIR__ . '/../../api/helpers/BannerHelper.php';
 require_once __DIR__ . '/_helpers.php';
 $db = ViewHelper::getDb();
@@ -54,61 +55,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errorMsg = 'Acara ini tidak sedang menunggu tinjauan, keputusan tidak dapat diubah.';
     } elseif (!in_array($keputusan, ['APPROVE', 'REJECT'], true)) {
         $errorMsg = 'Pilihan keputusan moderasi tidak valid.';
-    } elseif ($keputusan === 'REJECT' && mb_strlen($catatan) < 10) {
-        $errorMsg = 'Untuk menolak acara, wajib menyertakan alasan yang jelas minimal 10 karakter.';
+    } elseif ($keputusan === 'REJECT' && mb_strlen($catatan) < 20) {
+        $errorMsg = 'Untuk menolak acara, wajib menyertakan alasan yang jelas minimal 20 karakter.';
     } else {
         try {
-            $db->beginTransaction();
-
             $statusVerifikasi = ($keputusan === 'APPROVE') ? 'DISETUJUI' : 'DITOLAK';
-            $alasanPenolakan = ($keputusan === 'REJECT') ? $catatan : null;
+            EventWorkflowHelper::transition(
+                $db,
+                (string) $eventId,
+                (string) $admin['id'],
+                AuthHelper::ROLE_ADMIN,
+                $statusVerifikasi,
+                $catatan !== '' ? $catatan : null
+            );
 
-            $stmtUpdate = $db->prepare("
-                UPDATE events
-                SET status_verifikasi = :status,
-                    alasan_penolakan = :alasan,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status_verifikasi = 'MENUNGGU_TINJAUAN'
-            ");
-            $stmtUpdate->execute(['status' => $statusVerifikasi, 'alasan' => $alasanPenolakan, 'id' => $eventId]);
-
-            if ($stmtUpdate->rowCount() !== 1) {
-                // Admin lain sudah memutuskan lebih dulu.
-                $db->rollBack();
-                $errorMsg = 'Acara ini sudah diputuskan oleh admin lain.';
-            } else {
-                $stmtMod = $db->prepare("
-                    INSERT INTO moderation_logs (admin_id, event_id, keputusan, catatan)
-                    VALUES (:admin_id, :event_id, :keputusan, :catatan)
-                ");
-                $stmtMod->execute([
-                    'admin_id' => $admin['id'],
-                    'event_id' => $eventId,
-                    'keputusan' => $statusVerifikasi,
-                    'catatan' => $catatan !== '' ? $catatan : 'Acara disetujui.',
-                ]);
-
-                $stmtSub = $db->prepare("
-                    INSERT INTO event_submission_logs (event_id, status, catatan)
-                    VALUES (:event_id, :status, :catatan)
-                ");
-                $stmtSub->execute([
-                    'event_id' => $eventId,
-                    'status' => $statusVerifikasi,
-                    'catatan' => 'Keputusan Admin: ' . $statusVerifikasi . ($catatan !== '' ? " ({$catatan})" : ''),
-                ]);
-
-                $db->commit();
-
-                // Post/Redirect/Get agar refresh tidak mengirim ulang keputusan.
-                $_SESSION['flash_moderasi'] = ['id' => $eventId, 'status' => $statusVerifikasi];
-                header('Location: ' . BASE_URL . '/admin/tinjauan-acara?id=' . urlencode((string) $eventId));
-                exit;
-            }
+            // Post/Redirect/Get agar refresh tidak mengirim ulang keputusan.
+            $_SESSION['flash_moderasi'] = ['id' => $eventId, 'status' => $statusVerifikasi];
+            header('Location: ' . BASE_URL . '/admin/tinjauan-acara?id=' . urlencode((string) $eventId));
+            exit;
+        } catch (EventWorkflowException $e) {
+            $errorMsg = $e->getMessage();
         } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
             error_log('[TIXORA] Moderasi gagal: ' . $e->getMessage());
             $errorMsg = 'Gagal menyimpan keputusan moderasi. Silakan coba lagi.';
         }
@@ -125,7 +92,7 @@ $flash = $_SESSION['flash_moderasi'] ?? null;
 unset($_SESSION['flash_moderasi']);
 if ($flash && ($flash['id'] ?? '') === (string) $eventId && ($flash['status'] ?? '') === ($event['status_verifikasi'] ?? '')) {
     $successMsg = $flash['status'] === 'DISETUJUI'
-        ? 'Acara disetujui. Penyelenggara telah diberi tahu dan status kini Disetujui. Acara belum terbit.'
+        ? 'Acara disetujui. Status kini Disetujui; acara belum terbit.'
         : 'Acara ditolak. Alasan telah dikirim ke penyelenggara.';
 }
 

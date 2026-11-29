@@ -9,10 +9,7 @@ $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 $event = EO::loadEvent($db, $owner);
 $id = $event['id'];
 
-$status = (string) $event['status_verifikasi'];
-if ($status === 'PUBLISHED') {
-    $status = 'TERBIT';
-}
+$status = EventStatus::normalize((string) $event['status_verifikasi']);
 $editable = in_array($status, ['DRAF', 'DITOLAK'], true);
 $canPublish = $status === 'DISETUJUI';
 $canCancel = in_array($status, ['DISETUJUI', 'TERBIT'], true);

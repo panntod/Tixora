@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
+require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
 require_once __DIR__ . '/../helpers/AdminNotificationHelper.php';
 
 /**
@@ -190,132 +191,53 @@ class AdminController
      */
     public function verifyEvent(string $eventId): void
     {
-        if ($_SERVER['REQUEST_METHOD'] !== 'PATCH' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+        if (!in_array($_SERVER['REQUEST_METHOD'], ['PATCH', 'POST'], true)) {
             http_response_code(405);
             echo json_encode(['success' => false, 'message' => 'Metode HTTP tidak diizinkan.']);
             return;
         }
 
-        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
-        $status = strtoupper(trim($input['status'] ?? ''));
-        $catatan = trim($input['catatan'] ?? $input['alasan_penolakan'] ?? '');
-
-        if (!in_array($status, ['APPROVED', 'DISETUJUI', 'REJECTED', 'DITOLAK'], true)) {
+        $input = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($input)) {
+            $input = $_POST;
+        }
+        $requested = strtoupper(trim((string) ($input['status'] ?? '')));
+        $note = trim((string) ($input['catatan'] ?? $input['alasan_penolakan'] ?? ''));
+        if (!in_array($requested, ['APPROVED', 'DISETUJUI', 'REJECTED', 'DITOLAK'], true)) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Status moderasi tidak valid.']);
             return;
         }
 
-        // Admin approve = DISETUJUI (belum terbit). Owner yang klik "Terbitkan".
-        $statusVerifikasi = in_array($status, ['APPROVED', 'DISETUJUI'], true) ? 'DISETUJUI' : 'DITOLAK';
-
-        // Validasi sesuai spesifikasi visual: Alasan penolakan wajib diisi, minimal 20 karakter[cite: 13]
-        if ($statusVerifikasi === 'DITOLAK' && strlen($catatan) < 20) {
+        $target = in_array($requested, ['APPROVED', 'DISETUJUI'], true) ? 'DISETUJUI' : 'DITOLAK';
+        if ($target === 'DITOLAK' && mb_strlen($note) < 20) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Alasan penolakan wajib diisi, minimal 20 karakter.']);
             return;
         }
 
         try {
-            $this->db->beginTransaction();
-
-            // 1. Ambil status saat ini + validasi
-            $stmtCheck = $this->db->prepare("SELECT id, status_verifikasi FROM events WHERE id = :id");
-            $stmtCheck->execute(['id' => $eventId]);
-            $current = $stmtCheck->fetch();
-
-            if (!$current) {
-                $this->db->rollBack();
-                http_response_code(404);
-                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan.']);
-                return;
-            }
-
-            // hanya MENUNGGU_TINJAUAN yang bisa dimoderasi
-            if ($current['status_verifikasi'] !== 'MENUNGGU_TINJAUAN') {
-                $this->db->rollBack();
-
-                // pesan khusus untuk reject event yang sudah disetujui/terbit
-                if ($statusVerifikasi === 'DITOLAK' && in_array($current['status_verifikasi'], ['DISETUJUI', 'TERBIT'], true)) {
-                    http_response_code(409);
-                    echo json_encode([
-                        'success' => false,
-                        'message' => 'Acara sudah disetujui/terbit. Minta penyelenggara membatalkan acara, atau gunakan alur penarikan.',
-                    ]);
-                    return;
-                }
-
-                http_response_code(409);
-                echo json_encode([
-                    'success' => false,
-                    'message' => "Acara tidak dalam antrean tinjauan (status: {$current['status_verifikasi']}).",
-                ]);
-                return;
-            }
-
-            // 2. Update dengan guard status
-            $stmtUpdate = $this->db->prepare("
-    UPDATE events
-    SET status_verifikasi = :status_verifikasi,
-        alasan_penolakan = :alasan_penolakan,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE id = :id AND status_verifikasi = 'MENUNGGU_TINJAUAN'
-");
-            $stmtUpdate->execute([
-                'status_verifikasi' => $statusVerifikasi,
-                'alasan_penolakan' => ($statusVerifikasi === 'DITOLAK') ? $catatan : null,
-                'id' => $eventId,
-            ]);
-
-            if ($stmtUpdate->rowCount() === 0) {
-                $this->db->rollBack();
-                http_response_code(409);
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Status acara berubah selama proses. Muat ulang dan coba lagi.',
-                ]);
-                return;
-            }
-
-            // Catat log pengajuan
-            $stmtLog = $this->db->prepare("
-                INSERT INTO event_submission_logs (event_id, status, catatan) 
-                VALUES (:event_id, :status, :catatan)
-            ");
-            $stmtLog->execute([
-                'event_id' => $eventId,
-                'status' => $statusVerifikasi,
-                'catatan' => $statusVerifikasi === 'DISETUJUI'
-                    ? 'Acara disetujui oleh admin.'
-                    : "Ditolak oleh admin. Alasan: {$catatan}"
-            ]);
-
-            // Catat log moderasi
-            $adminId = $_SESSION['user']['id'];
-            $stmtMod = $this->db->prepare("
-                INSERT INTO moderation_logs (admin_id, event_id, keputusan, catatan) 
-                VALUES (:admin_id, :event_id, :keputusan, :catatan)
-            ");
-            $stmtMod->execute([
-                'admin_id' => $adminId,
-                'event_id' => $eventId,
-                'keputusan' => $statusVerifikasi,
-                'catatan' => $catatan ?: 'Disetujui admin'
-            ]);
-
-            $this->db->commit();
-
+            EventWorkflowHelper::transition(
+                $this->db,
+                $eventId,
+                (string) ($_SESSION['user']['id'] ?? ''),
+                AuthHelper::ROLE_ADMIN,
+                $target,
+                $note !== '' ? $note : null
+            );
             echo json_encode([
                 'success' => true,
-                'message' => $statusVerifikasi === 'DISETUJUI'
-                    ? 'Acara disetujui. Owner dapat menerbitkannya dari dashboard mereka.'
-                    : 'Acara ditolak dengan catatan.'
+                'message' => $target === 'DISETUJUI'
+                    ? 'Acara berhasil disetujui. Penyelenggara dapat menerbitkannya.'
+                    : 'Acara berhasil ditolak dan alasan tersimpan.'
             ]);
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            http_response_code(400);
+        } catch (EventWorkflowException $e) {
+            http_response_code($e->httpStatus);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
-            echo json_encode(['success' => false, 'message' => 'Gagal memverifikasi event. Terjadi kesalahan pada server, silakan coba lagi.']);
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal memproses moderasi acara. Terjadi kesalahan pada server.']);
         }
     }
 

@@ -4,6 +4,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../api/domain/statuses/EventStatus.php';
+
 if (!function_exists('adm_h')) {
     function adm_h($v): string
     {
@@ -74,7 +76,7 @@ if (!function_exists('adm_status_norm')) {
     function adm_status_norm(?string $s): string
     {
         $s = strtoupper((string) $s);
-        return $s === 'PUBLISHED' ? 'TERBIT' : $s;
+        return EventStatus::normalize($s);
     }
 }
 

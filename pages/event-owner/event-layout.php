@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../api/domain/statuses/EventStatus.php';
+
 /**
  * Layout bersama halaman kelola acara Event Owner
  * (Ringkasan, Tiket, Rundown, Peserta, RAB, Panitia, Analitik, Pengajuan).
@@ -75,8 +77,8 @@ final class EO
     /** @return array{0:string,1:string} [kelas badge, label] untuk status acara. */
     public static function eventBadge(string $status): array
     {
-        return match ($status) {
-            'TERBIT', 'PUBLISHED' => ['badge-success', 'Terbit'],
+        return match (EventStatus::normalize($status)) {
+            EventStatus::PUBLISHED => ['badge-success', 'Terbit'],
             'MENUNGGU_TINJAUAN' => ['badge-warning', 'Menunggu tinjauan'],
             'DISETUJUI' => ['badge-info', 'Disetujui'],
             'DITOLAK' => ['badge-error', 'Ditolak'],

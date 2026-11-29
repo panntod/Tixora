@@ -39,6 +39,7 @@ if (!$event) {
 
 // Hanya acara terbit dan belum selesai yang boleh didaftar
 $eventTerbuka = in_array($event['status_verifikasi'], EVENT_OPEN_STATUSES, true)
+    && strtotime($event['tanggal_mulai']) > time()
     && strtotime($event['tanggal_selesai']) > time();
 
 // Ambil data user lengkap
@@ -119,14 +120,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Kunci baris acara agar pemeriksaan kuota tidak balapan dengan pendaftar lain
             $stmtLock = $db->prepare("
-                SELECT id, kuota, status_verifikasi, tanggal_selesai
+                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
+                       CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
                 FROM events WHERE id = :id FOR UPDATE
             ");
             $stmtLock->execute(['id' => $eventId]);
             $lockedEvent = $stmtLock->fetch();
             if (!$lockedEvent
                 || $lockedEvent['status_verifikasi'] !== 'TERBIT'
-                || strtotime((string) $lockedEvent['tanggal_selesai']) <= time()) {
+                || (int) $lockedEvent['pendaftaran_ditutup'] === 1) {
                 throw new DomainException('Pendaftaran untuk acara ini sudah ditutup.');
             }
 
@@ -178,7 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ticketCatId = $lockedCat['id'];
 
                     // Masa penjualan kategori (diatur owner di wizard Buat acara; kosong = tidak dibatasi).
-                    $hariIni = date('Y-m-d');
+                    $hariIni = (string) $db->query('SELECT CURRENT_DATE')->fetchColumn();
                     if (!empty($lockedCat['mulai_dijual']) && $hariIni < $lockedCat['mulai_dijual']) {
                         $penjualanError = 'Penjualan tiket kategori ini baru dibuka pada ' . EventHelper::tgl((string) $lockedCat['mulai_dijual']) . '.';
                     } elseif (!empty($lockedCat['berakhir_dijual']) && $hariIni > $lockedCat['berakhir_dijual']) {

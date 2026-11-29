@@ -1,7 +1,21 @@
 #!/usr/bin/env bash
 set -e
 
-# Port dinamis (Render/Back4App/Railway memberi $PORT). Default: 80.
+# Satu sumber environment aplikasi. APP_ENV tetap dibaca sebagai alias legacy.
+TIXORA_ENV="${TIXORA_ENV:-${APP_ENV:-production}}"
+TIXORA_ENV="$(printf '%s' "$TIXORA_ENV" | tr '[:upper:]' '[:lower:]')"
+export TIXORA_ENV
+# APP_ENV remains a compatibility alias but cannot override the canonical setting.
+export APP_ENV="$TIXORA_ENV"
+APP_TIMEZONE="${APP_TIMEZONE:-Asia/Jakarta}"
+export APP_TIMEZONE
+if ! php -r 'new DateTimeZone(getenv("APP_TIMEZONE"));' 2>/dev/null; then
+    echo "[FATAL] APP_TIMEZONE tidak valid: ${APP_TIMEZONE}"
+    exit 1
+fi
+echo "[TIXORA] Environment=${TIXORA_ENV}; timezone=${APP_TIMEZONE}"
+
+# Port dinamis yang diberikan platform container. Default: 80.
 PORT="${PORT:-80}"
 echo "[TIXORA] Menyiapkan Apache untuk mendengarkan port ${PORT}..."
 sed -ri -e "s/^Listen [0-9]+/Listen ${PORT}/" /etc/apache2/ports.conf
@@ -9,9 +23,9 @@ sed -ri -e "s/<VirtualHost \*:[0-9]+>/<VirtualHost *:${PORT}>/" /etc/apache2/sit
 
 # Kunci QR harus tetap sama antar-restart, kalau tidak QR tiket lama jadi tidak valid.
 # Production: wajib set QR secret & public URL, refuse start jika kosong
-if [ "${APP_ENV}" = "production" ]; then
+if [ "${TIXORA_ENV}" = "production" ] || [ "${TIXORA_ENV}" = "prod" ]; then
     if [ -z "${TIXORA_QR_SECRET}" ]; then
-        echo "[FATAL] APP_ENV=production tapi TIXORA_QR_SECRET belum diset."
+        echo "[FATAL] TIXORA_ENV=production tapi TIXORA_QR_SECRET belum diset."
         echo "[FATAL] Set Environment Variable TIXORA_QR_SECRET (min 32 karakter acak)."
         exit 1
     fi
@@ -20,7 +34,7 @@ if [ "${APP_ENV}" = "production" ]; then
         exit 1
     fi
     if [ -z "${TIXORA_PUBLIC_URL}" ]; then
-        echo "[FATAL] APP_ENV=production tapi TIXORA_PUBLIC_URL belum diset."
+        echo "[FATAL] TIXORA_ENV=production tapi TIXORA_PUBLIC_URL belum diset."
         echo "[FATAL] Set Environment Variable TIXORA_PUBLIC_URL (mis. https://tixora.example.id)."
         exit 1
     fi
@@ -28,14 +42,19 @@ elif [ -z "${TIXORA_QR_SECRET}" ]; then
     echo "[WARN] TIXORA_QR_SECRET belum diisi. Isi dengan string acak >= 32 karakter di Environment Variables."
 fi
 
-# Migrasi otomatis: aktif secara default, matikan dengan AUTO_MIGRATE=false.
+# Migrasi otomatis: aktif secara default. Kegagalan migrasi wajib menghentikan startup
+# agar container tidak melaporkan Ready dengan schema yang belum kompatibel.
 AUTO_MIGRATE="${AUTO_MIGRATE:-true}"
 if [ "${AUTO_MIGRATE}" = "true" ] || [ "${AUTO_MIGRATE}" = "1" ]; then
     if [ -n "${DATABASE_URL}" ] || [ -n "${DB_HOST}" ]; then
         echo "[TIXORA] Menjalankan migrasi database..."
-        php /var/www/html/bin/migrate.php || echo "[WARN] Migrasi gagal/selesai dengan catatan. Periksa log di atas."
+        if ! php /var/www/html/bin/migrate.php; then
+            echo "[FATAL] Migrasi database gagal. Container dihentikan; periksa log dan lakukan recovery sebelum retry."
+            exit 1
+        fi
     else
-        echo "[WARN] AUTO_MIGRATE aktif tetapi DATABASE_URL / DB_HOST belum diisi. Migrasi dilewati."
+        echo "[FATAL] AUTO_MIGRATE aktif tetapi DATABASE_URL / DB_HOST belum diisi."
+        exit 1
     fi
 fi
 

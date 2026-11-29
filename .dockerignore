@@ -12,3 +12,6 @@ api/public/uploads/*
 .env.*
 .DS_Store
 Thumbs.db
+
+# Unit test sources are not needed in the production image.
+tests/

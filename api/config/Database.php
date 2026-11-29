@@ -1,6 +1,16 @@
 <?php
 declare(strict_types=1);
 
+// Keep PHP date()/DateTime behavior aligned with PostgreSQL session timezone.
+$appTimezone = getenv('APP_TIMEZONE') ?: 'Asia/Jakarta';
+try {
+    new DateTimeZone($appTimezone);
+    date_default_timezone_set($appTimezone);
+} catch (Throwable $e) {
+    error_log('[TIXORA] APP_TIMEZONE tidak valid: ' . $e->getMessage());
+    date_default_timezone_set('Asia/Jakarta');
+}
+
 /**
  * Kelas Database menggunakan pola Singleton dan PDO
  * untuk koneksi aman ke PostgreSQL (PHP 8.2+)

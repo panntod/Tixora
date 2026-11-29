@@ -125,3 +125,13 @@ Route: `/admin/permohonan-akun` (diakses dari notifikasi "N pengajuan akun penye
 Penyelenggara yang mendaftar lewat form publik kini berstatus **MENUNGGU** dan baru bisa masuk setelah admin menyetujui. Admin memutuskan lewat tombol **Tindak** (setujui, atau tolak dengan alasan wajib; pengajuan yang ditolak boleh disetujui ulang). Login mengembalikan pesan 403 yang jelas untuk status MENUNGGU dan DITOLAK.
 
 Migrasi `api/migrations/012_pengajuan_akun_penyelenggara.sql` hanya **menambah** kolom di `users`: `status_pengajuan`, `diajukan_pada`, `ditinjau_oleh`, `ditinjau_pada`, `alasan_penolakan_akun`. Akun tanpa status (admin, peserta) tidak terpengaruh, dan penyelenggara yang sudah ada otomatis ditandai DISETUJUI sehingga tetap bisa masuk. Kolom dibuat otomatis saat registrasi penyelenggara atau halaman dibuka (`AccountApplicationHelper::ensureSchema`); `php bin/migrate.php` juga aman dijalankan.
+
+## Automated tests
+
+Jalankan pemeriksaan unit ringan (PHP CLI, tanpa dependency tambahan):
+
+```bash
+php tests/run.php
+```
+
+Cakupan saat ini meliputi aturan transisi event, perlindungan status terminal, aturan satu tiket per akun-event, verifikasi HMAC QR, dan opt-in sandbox pembayaran. Integration/concurrency tests memerlukan database PostgreSQL testing terisolasi; jangan jalankan pengujian integrasi terhadap database production.

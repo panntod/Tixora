@@ -101,7 +101,7 @@ Panduan lengkap untuk mempublikasikan Docker Image TIXORA ke Docker Hub dan mend
    |---|---|---|
    | `DATABASE_URL` | `postgresql://neondb_owner:npg_xxxx@ep-....neon.tech/neondb?sslmode=require` | Connection string Neon Anda |
    | `AUTO_MIGRATE` | `true` | Menjalankan migrasi database otomatis saat container start |
-   | `TIXORA_ENV` | `production` | Memastikan mode produksi dan mematikan simulasi |
+   | `TIXORA_ENV` | `production` | Memastikan mode produksi dan mematikan simulasi |\n   | `APP_TIMEZONE` | `Asia/Jakarta` | Zona waktu aplikasi dan sesi PostgreSQL |
    | `TIXORA_QR_SECRET` | Secret acak unik minimal 32 karakter | Kunci HMAC QR; wajib dan jangan commit ke Git |
    | `TIXORA_PUBLIC_URL` | `https://tixora-xxxx.b4a.run` | URL publik HTTPS kanonis untuk QR e-ticket; wajib |
    | `TIXORA_PAYMENT_SANDBOX` | `false` | Simulasi pembayaran harus nonaktif di production |
@@ -168,3 +168,25 @@ docker compose exec app php bin/test-email.php alamat-tujuan@gmail.com
 ```
 
 Jika gagal, pesan error SMTP akan tampil di terminal dan tercatat di log server (`[TIXORA][mail]`).
+
+## Konfigurasi waktu dan migrasi P1
+
+- Tetapkan `APP_TIMEZONE=Asia/Jakarta` pada environment aplikasi. PHP dan setiap sesi PostgreSQL memakai zona waktu ini.
+- Jadwal acara disimpan sebagai waktu lokal WIB pada kolom `TIMESTAMP` yang sudah ada; jangan menggeser semua data lama tanpa audit sampel dan backup.
+- `api/migrations/perbaikan-zona-waktu.sql` adalah skrip manual administratif, bukan bagian dari runner migrasi. Bagian `UPDATE ... + INTERVAL '7 hours'` tetap dikomentari dan **tidak boleh dijalankan** sebelum dipastikan bahwa baris yang dipilih benar-benar tersimpan sebagai UTC dan belum pernah dikoreksi.
+- Migrasi bernomor `015_ticket_checkin_audit.sql` dan `016_event_status_audit.sql` dijalankan oleh `php bin/migrate.php`. Runner memakai PostgreSQL advisory lock dan mencatat setiap file pada `schema_migrations`.
+- Jika `AUTO_MIGRATE=true`, kegagalan migrasi kini menghentikan container. Untuk prosedur migrasi terpisah, jalankan `php bin/migrate.php` sebagai langkah deployment lalu set `AUTO_MIGRATE=false` pada container aplikasi.
+
+
+## Backup, recovery, dan rollback
+
+- Sebelum deploy yang membawa migration, buat backup PostgreSQL ke lokasi aman di luar repository dan batasi akses file backup:
+
+  ```bash
+  pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" > tixora-pre-deploy.dump
+  ```
+
+- Uji restore ke database recovery/staging terlebih dahulu. Jangan menjalankan `pg_restore --clean` terhadap database production sebagai langkah rutin; restore production hanya melalui prosedur insiden yang disetujui dan setelah memastikan target koneksi.
+- Migration bernomor TIXORA bersifat forward-only pada runner. Jangan mengedit migration yang sudah tercatat pada `schema_migrations`; untuk koreksi buat migration baru. Jika migration gagal, container kini berhenti saat `AUTO_MIGRATE=true`; periksa log, kondisi schema, dan `schema_migrations`, lalu pulihkan/rekonsiliasi pada database testing sebelum retry.
+- Rollback aplikasi dilakukan dengan mengembalikan deployment ke image/tag Docker sebelumnya yang immutable. Rollback image tidak otomatis membatalkan perubahan schema; migration baru harus kompatibel ke belakang atau memerlukan migration kompensasi yang dirancang terpisah.
+- Rotasi `TIXORA_QR_SECRET` akan membuat signature QR lama tidak valid. Koordinasikan rotasi dengan penerbitan ulang tiket atau siapkan mekanisme multi-key sebelum mengganti secret aktif. Jangan menghapus secret lama sampai strategi tiket lama selesai.

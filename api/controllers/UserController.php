@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
+require_once __DIR__ . '/../domain/statuses/EventStatus.php';
 
 /**
  * Controller Modul User & Manajemen Pengguna (Tixora)
@@ -11,7 +12,7 @@ require_once __DIR__ . '/../helpers/AuthHelper.php';
 class UserController
 {
     /** Status acara yang tampil & bisa didaftar publik (disamakan dengan halaman web). */
-    private const OPEN_STATUSES = ['TERBIT'];
+    private const OPEN_STATUSES = [EventStatus::PUBLISHED];
 
     private PDO $db;
 
@@ -214,8 +215,8 @@ class UserController
 
             // 1. Kunci baris event untuk mencegah race condition (kuota penuh bersamaan)
             $stmtEvent = $this->db->prepare("
-                SELECT id, kuota, status_verifikasi, tanggal_selesai,
-                       CASE WHEN tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS sudah_selesai
+                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
+                       CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
                 FROM events
                 WHERE id = :event_id FOR UPDATE
             ");
@@ -225,8 +226,8 @@ class UserController
             if (!$event || !in_array($event['status_verifikasi'], self::OPEN_STATUSES, true)) {
                 throw new DomainException('Event tidak ditemukan atau belum disetujui/terbit oleh Admin.');
             }
-            if ($event['sudah_selesai']) {
-                throw new DomainException('Pendaftaran untuk acara ini sudah ditutup.');
+            if ($event['pendaftaran_ditutup']) {
+                throw new DomainException('Pendaftaran untuk acara ini sudah ditutup karena acara telah dimulai atau berakhir.');
             }
 
             // 2. Kuota total event (semua tiket selain BATAL, termasuk yang sudah check-in)
@@ -272,11 +273,13 @@ class UserController
                 if ((float) $cat['harga'] > 0) {
                     throw new DomainException('Kategori tiket ini berbayar. Silakan pesan melalui halaman pendaftaran agar dapat membayar.');
                 }
-                $today = date('Y-m-d');
-                if (!empty($cat['mulai_dijual']) && $today < $cat['mulai_dijual']) {
+                // Gunakan tanggal server PostgreSQL (timezone sesi APP_TIMEZONE),
+                // bukan jam browser atau timezone default PHP CLI.
+                $today = (string) $this->db->query('SELECT CURRENT_DATE')->fetchColumn();
+                if (!empty($cat['mulai_dijual']) && $today < (string) $cat['mulai_dijual']) {
                     throw new DomainException('Penjualan kategori tiket ini belum dibuka.');
                 }
-                if (!empty($cat['berakhir_dijual']) && $today > $cat['berakhir_dijual']) {
+                if (!empty($cat['berakhir_dijual']) && $today > (string) $cat['berakhir_dijual']) {
                     throw new DomainException('Penjualan kategori tiket ini sudah ditutup.');
                 }
                 $stmtCatCount = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE ticket_category_id = :id AND status_tiket != 'BATAL'");

@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/TicketLinkHelper.php';
 require_once __DIR__ . '/../models/Ticket.php';
+require_once __DIR__ . '/../domain/statuses/EventStatus.php';
 
 /**
  * Controller ScannerController
@@ -67,9 +68,6 @@ class ScannerController
         return [
             'kode_tiket' => $ticket['kode_tiket'],
             'nama_peserta' => $ticket['user_nama'],
-            'email_peserta' => $ticket['user_email'],
-            'institusi_peserta' => $ticket['user_institusi'] ?? null,
-            'whatsapp_peserta' => $ticket['user_whatsapp'] ?? null,
             'jenis_tiket' => $ticket['jenis_tiket'],
             'judul_event' => $ticket['judul_event'],
         ];
@@ -176,7 +174,7 @@ class ScannerController
             }
 
             // 5.5 Status acara harus TERBIT — mencegah peserta masuk ke event yang dibatalkan
-            if (($ticket['event_status'] ?? '') !== 'TERBIT') {
+            if (($ticket['event_status'] ?? '') !== EventStatus::PUBLISHED) {
                 $label = match ($ticket['event_status'] ?? '') {
                     'BATAL' => 'dibatalkan',
                     'DITOLAK' => 'ditolak',
@@ -194,16 +192,32 @@ class ScannerController
                 return;
             }
 
-            // 6. Update atomik: hanya satu scan yang menang bila dua petugas memindai bersamaan
+            // 6. Perubahan tiket dan audit check-in harus satu transaksi.
+            $this->db->beginTransaction();
             if (!$this->ticketModel->markAsPresent($ticket['id'])) {
+                $this->db->rollBack();
                 $this->fail(409, 'BARU_DIGUNAKAN', 'PERINGATAN: Tiket ini baru saja digunakan oleh pemindaian lain.', $this->attendeeData($ticket));
                 return;
             }
+
+            $this->db->prepare(
+                'INSERT INTO ticket_checkin_logs (ticket_id, event_id, participant_id, scanned_by)
+                 VALUES (:ticket, :event, :participant, :scanner)'
+            )->execute([
+                'ticket' => $ticket['id'],
+                'event' => $ticket['event_id'],
+                'participant' => $ticket['user_id'],
+                'scanner' => (string) ($_SESSION['user']['id'] ?? ''),
+            ]);
+            $this->db->commit();
 
             $this->respond(200, true, 'Check-in berhasil! Peserta terdaftar, kehadiran telah dicatat.', $this->attendeeData($ticket) + [
                 'waktu_check_in' => $this->formatTime($this->ticketModel->getCheckInTime($ticket['id']))
             ]);
         } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             error_log('[TIXORA] Scan tiket gagal: ' . $e->getMessage());
             $this->fail(500, 'SERVER_ERROR', 'Terjadi kesalahan pada server saat memproses tiket.');
         }

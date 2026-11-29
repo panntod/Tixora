@@ -388,9 +388,6 @@
     function detailRows(d) {
         function val(v) { return v === null || v === undefined ? '' : v; }
         return [
-            ['Surel', val(d.email_peserta)],
-            ['Institusi', val(d.institusi_peserta)],
-            ['WhatsApp', val(d.whatsapp_peserta)],
             ['Kategori tiket', val(d.jenis_tiket)],
             ['No. tiket', val(d.kode_tiket)],
             ['Acara tiket', d.judul_event || null],

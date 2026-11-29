@@ -13,6 +13,8 @@ services:
       - DATABASE_URL=${DATABASE_URL:-}
       - AUTO_MIGRATE=${AUTO_MIGRATE:-true}
       - TIXORA_ENV=${TIXORA_ENV:-production}
+      - APP_ENV=${APP_ENV:-${TIXORA_ENV:-production}}
+      - APP_TIMEZONE=${APP_TIMEZONE:-Asia/Jakarta}
       - TIXORA_QR_SECRET=${TIXORA_QR_SECRET:-}
       - TIXORA_PUBLIC_URL=${TIXORA_PUBLIC_URL:-}
       - TIXORA_TRUSTED_PROXIES=${TIXORA_TRUSTED_PROXIES:-}

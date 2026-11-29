@@ -17,8 +17,7 @@ class Ticket {
      */
     public function findByCode(string $code): ?array {
         $stmt = $this->db->prepare("
-            SELECT t.*, u.nama AS user_nama, u.email AS user_email,
-                   u.institusi AS user_institusi, u.no_whatsapp AS user_whatsapp,
+            SELECT t.*, u.nama AS user_nama,
                    e.judul_event, e.owner_id AS event_owner_id, e.status_verifikasi AS event_status
             FROM tickets t
             JOIN users u ON t.user_id = u.id

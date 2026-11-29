@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
+require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
 
 /**
  * Controller Modul Event Owner (Penyelenggara Acara) Tixora
@@ -862,41 +863,41 @@ class OwnerController
         }
 
         try {
-            $stmtCheck = $this->db->prepare("SELECT id, status_verifikasi FROM events WHERE id = :id AND owner_id = :owner_id");
-            $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
-            $event = $stmtCheck->fetch();
-
+            require_once __DIR__ . '/../helpers/EventHelper.php';
+            $this->db->beginTransaction();
+            $eventStmt = $this->db->prepare('SELECT * FROM events WHERE id = :id AND owner_id = :owner FOR UPDATE');
+            $eventStmt->execute(['id' => $eventId, 'owner' => $this->ownerId]);
+            $event = $eventStmt->fetch(PDO::FETCH_ASSOC);
             if (!$event) {
-                http_response_code(404);
-                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan.']);
-                return;
+                throw new EventWorkflowException('NOT_FOUND', 'Acara tidak ditemukan.', 404);
+            }
+            $review = EventHelper::review($this->db, $event);
+            if (!$review['ready']) {
+                throw new EventWorkflowException(
+                    'INCOMPLETE_EVENT',
+                    'Lengkapi informasi acara, minimal satu kategori tiket, dan rundown sebelum mengajukan.',
+                    422
+                );
             }
 
-            if (!in_array($event['status_verifikasi'], ['DRAF', 'DITOLAK'])) {
-                http_response_code(400);
-                echo json_encode(['success' => false, 'message' => 'Acara hanya dapat diajukan jika berstatus DRAF atau DITOLAK.']);
-                return;
-            }
-
-            $stmtUpdate = $this->db->prepare("
-                UPDATE events 
-                SET status_verifikasi = 'MENUNGGU_TINJAUAN',
-                    alasan_penolakan = NULL,
-                    updated_at = CURRENT_TIMESTAMP 
-                WHERE id = :id
-            ");
-            $stmtUpdate->execute(['id' => $eventId]);
-
-            $stmtLog = $this->db->prepare("
-                INSERT INTO event_submission_logs (event_id, status, catatan) VALUES (:event_id, 'MENUNGGU_TINJAUAN', 'Acara diajukan untuk peninjauan admin.')
-            ");
-            $stmtLog->execute(['event_id' => $eventId]);
-
+            EventWorkflowHelper::transition(
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'MENUNGGU_TINJAUAN'
+            );
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Acara berhasil diajukan kepada Admin untuk ditinjau.']);
-        } catch (PDOException $e) {
-            http_response_code(500);
+        } catch (EventWorkflowException $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            http_response_code($e->httpStatus);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
-            echo json_encode(['success' => false, 'message' => 'Gagal mengajukan acara. Terjadi kesalahan pada server, silakan coba lagi.']);
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal mengajukan acara. Terjadi kesalahan pada server.']);
         }
     }
 
@@ -912,29 +913,17 @@ class OwnerController
         }
 
         try {
-            $stmtCheck = $this->db->prepare("SELECT id, status_verifikasi FROM events WHERE id = :id AND owner_id = :owner_id");
-            $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
-            $event = $stmtCheck->fetch();
-
-            if (!$event || !in_array($event['status_verifikasi'], ['MENUNGGU_TINJAUAN', 'DISETUJUI'], true)) {
-                http_response_code(400);
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Acara hanya dapat ditarik saat menunggu tinjauan atau sudah disetujui (belum terbit).'
-                ]);
-                return;
-            }
-
-            $previousStatus = $event['status_verifikasi'];
-
-            $stmtUpdate = $this->db->prepare("UPDATE events SET status_verifikasi = 'DRAF', updated_at = CURRENT_TIMESTAMP WHERE id = :id");
-            $stmtUpdate->execute(['id' => $eventId]);
-
+            EventWorkflowHelper::transition(
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'DRAF'
+            );
             echo json_encode(['success' => true, 'message' => 'Pengajuan acara berhasil ditarik kembali ke draf.']);
-        } catch (PDOException $e) {
-            http_response_code(500);
+        } catch (EventWorkflowException $e) {
+            http_response_code($e->httpStatus);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
-            echo json_encode(['success' => false, 'message' => 'Gagal menarik pengajuan. Terjadi kesalahan pada server, silakan coba lagi.']);
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal menarik pengajuan. Terjadi kesalahan pada server.']);
         }
     }
 
@@ -950,66 +939,25 @@ class OwnerController
         }
 
         try {
-            $this->db->beginTransaction();
-
-            // Hanya DISETUJUI yang bisa di-publish (TERBIT = idempotent success)
-            $stmtCheck = $this->db->prepare("
-            SELECT status_verifikasi FROM events
-            WHERE id = :id AND owner_id = :owner_id
-        ");
-            $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
-            $current = $stmtCheck->fetch();
-
-            if (!$current) {
-                $this->db->rollBack();
-                http_response_code(404);
-                echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan.']);
-                return;
+            $check = $this->db->prepare('SELECT status_verifikasi FROM events WHERE id = :id AND owner_id = :owner');
+            $check->execute(['id' => $eventId, 'owner' => $this->ownerId]);
+            $status = $check->fetchColumn();
+            if ($status === false) {
+                throw new EventWorkflowException('NOT_FOUND', 'Acara tidak ditemukan.', 404);
             }
-
-            if ($current['status_verifikasi'] === 'TERBIT') {
-                $this->db->rollBack();
+            if ($status === 'TERBIT') {
                 echo json_encode(['success' => true, 'message' => 'Acara sudah dalam status terbit.']);
                 return;
             }
 
-            if ($current['status_verifikasi'] !== 'DISETUJUI') {
-                $this->db->rollBack();
-                http_response_code(400);
-                echo json_encode([
-                    'success' => false,
-                    'message' => "Acara belum disetujui admin (status: {$current['status_verifikasi']})."
-                ]);
-                return;
-            }
-
-            // Atomic update — guard terhadap race condition
-            $stmt = $this->db->prepare("
-            UPDATE events
-            SET status_verifikasi = 'TERBIT', updated_at = CURRENT_TIMESTAMP
-            WHERE id = :id AND owner_id = :owner_id AND status_verifikasi = 'DISETUJUI'
-        ");
-            $stmt->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
-
-            if ($stmt->rowCount() === 0) {
-                $this->db->rollBack();
-                http_response_code(409);
-                echo json_encode(['success' => false, 'message' => 'Status acara berubah. Muat ulang dan coba lagi.']);
-                return;
-            }
-
-            // Log audit — ini yang sebelumnya hilang
-            $this->db->prepare("
-            INSERT INTO event_submission_logs (event_id, status, catatan)
-            VALUES (:event_id, 'TERBIT', 'Acara diterbitkan oleh penyelenggara.')
-        ")->execute(['event_id' => $eventId]);
-
-            $this->db->commit();
+            EventWorkflowHelper::transition(
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'TERBIT'
+            );
             echo json_encode(['success' => true, 'message' => 'Acara berhasil dipublikasikan.']);
-        } catch (PDOException $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+        } catch (EventWorkflowException $e) {
+            http_response_code($e->httpStatus);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal mempublikasikan acara. Terjadi kesalahan pada server.']);
@@ -1027,80 +975,24 @@ class OwnerController
             return;
         }
 
-        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
-        $alasan = trim($input['alasan_pembatalan'] ?? $input['alasanPembatalan'] ?? '');
-
-        if (strlen($alasan) < 20) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Alasan pembatalan wajib diisi, minimal 20 karakter.']);
-            return;
+        $input = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($input)) {
+            $input = $_POST;
         }
+        $reason = trim((string) ($input['alasan_pembatalan'] ?? $input['alasanPembatalan'] ?? ''));
 
         try {
-            $this->db->beginTransaction();
-
-            // 1. Update event + log jika berhasil (atomic)
-            $stmt = $this->db->prepare("
-                UPDATE events
-                SET status_verifikasi = 'BATAL',
-                    alasan_pembatalan = :alasan,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND owner_id = :owner_id
-                    AND status_verifikasi NOT IN ('BATAL', 'SELESAI')
-    ");
-            $stmt->execute([
-                'alasan' => $alasan,
-                'id' => $eventId,
-                'owner_id' => $this->ownerId,
-            ]);
-
-            if ($stmt->rowCount() === 0) {
-                $this->db->rollBack();
-                http_response_code(409);
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Acara sudah dibatalkan atau sudah selesai, tidak dapat dibatalkan ulang.'
-                ]);
-                return;
-            }
-
-            // 2. Batalkan semua tiket aktif
-            $this->db->prepare("
-                UPDATE tickets
-                SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
-                WHERE event_id = :event_id
-                    AND status_tiket IN ('AKTIF', 'MENUNGGU_PEMBAYARAN')
-    ")->execute(['event_id' => $eventId]);
-
-            // 3. Batalkan pembayaran yang masih menunggu
-            $this->db->prepare("
-                UPDATE payments
-                SET status = 'DIBATALKAN', updated_at = CURRENT_TIMESTAMP
-                WHERE status = 'MENUNGGU'
-                    AND ticket_id IN (SELECT id FROM tickets WHERE event_id = :event_id)
-    ")->execute(['event_id' => $eventId]);
-
-            // 4. Log audit
-            $this->db->prepare("
-        INSERT INTO event_submission_logs (event_id, status, catatan)
-        VALUES (:event_id, 'BATAL', :catatan)
-    ")->execute([
-                        'event_id' => $eventId,
-                        'catatan' => "Acara dibatalkan oleh EO. Alasan: {$alasan}",
-                    ]);
-
-            $this->db->commit();
-
+            EventWorkflowHelper::cancel($this->db, $eventId, $this->ownerId, $reason);
             echo json_encode([
                 'success' => true,
-                'message' => 'Acara berhasil dibatalkan. Seluruh tiket peserta ikut dibatalkan.'
+                'message' => 'Acara berhasil dibatalkan. Tiket aktif dan reservasi menunggu pembayaran ikut dibatalkan.'
             ]);
-        } catch (PDOException $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
-            http_response_code(500);
+        } catch (EventWorkflowException $e) {
+            http_response_code($e->httpStatus);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
             error_log('[TIXORA] ' . __METHOD__ . ': ' . $e->getMessage());
+            http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal membatalkan acara. Terjadi kesalahan pada server.']);
         }
     }
