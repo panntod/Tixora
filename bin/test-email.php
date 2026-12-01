@@ -1,32 +1,29 @@
 <?php
 declare(strict_types=1);
 
-// Uji koneksi email (SMTP) TIXORA dari terminal:
-//   php bin/test-email.php alamat-tujuan@gmail.com
-// Di Docker:  docker compose exec app php bin/test-email.php alamat-tujuan@gmail.com
+// Uji pengiriman Brevo Transactional Email API.
+//   php bin/test-email.php alamat-tujuan@example.com
+//   docker compose exec app php bin/test-email.php alamat-tujuan@example.com
 require_once __DIR__ . '/../api/helpers/MailHelper.php';
 
 $to = $argv[1] ?? '';
-if ($to === '') {
-    fwrite(STDERR, "Pemakaian: php bin/test-email.php alamat-tujuan@email.com\n");
+if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+    fwrite(STDERR, "Pemakaian: php bin/test-email.php alamat-tujuan@example.com\n");
     exit(1);
 }
 
-echo "SMTP_HOST       : " . (MailHelper::env('SMTP_HOST') ?: '(kosong - email TIDAK akan terkirim)') . "\n";
-echo "SMTP_PORT       : " . MailHelper::env('SMTP_PORT', '587') . "\n";
-echo "SMTP_ENCRYPTION : " . MailHelper::env('SMTP_ENCRYPTION', 'tls') . "\n";
-echo "SMTP_USERNAME   : " . (MailHelper::env('SMTP_USERNAME') ?: '(kosong)') . "\n";
-echo "SMTP_PASSWORD   : " . (MailHelper::env('SMTP_PASSWORD') !== '' ? '(terisi)' : '(kosong)') . "\n\n";
-
+echo 'BREVO_API_KEY   : ' . (MailHelper::env('BREVO_API_KEY') !== '' ? '(terisi)' : '(kosong)') . "\n";
+echo 'MAIL_FROM_ADDRESS: ' . (MailHelper::env('MAIL_FROM_ADDRESS') !== '' ? '(terisi)' : '(kosong)') . "\n";
+echo 'PHP cURL        : ' . (function_exists('curl_init') ? 'tersedia' : 'tidak tersedia') . "\n\n";
 if (!MailHelper::isConfigured()) {
-    echo "GAGAL: SMTP belum dikonfigurasi. Isi SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD di file .env (salin dari .env.example).\n";
+    fwrite(STDERR, "GAGAL: konfigurasi Brevo belum lengkap atau ekstensi cURL tidak tersedia.\n");
     exit(1);
 }
 
-$ok = MailHelper::sendPasswordReset($to, 'Penguji', 'https://contoh.tixora/atur-ulang-kata-sandi?token=uji-coba', 60);
+$ok = MailHelper::sendPasswordReset($to, 'Penguji', 'https://example.com/atur-ulang-kata-sandi?token=contoh-token-uji', 60);
 if ($ok) {
-    echo "BERHASIL: email uji dikirim ke {$to}. Periksa kotak masuk (dan folder spam).\n";
+    echo "BERHASIL: Brevo menerima email pengujian. Periksa kotak masuk dan folder spam.\n";
     exit(0);
 }
-echo "GAGAL: " . MailHelper::lastError() . "\n";
+fwrite(STDERR, 'GAGAL: ' . MailHelper::lastError() . "\n");
 exit(1);

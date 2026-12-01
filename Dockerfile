@@ -1,18 +1,18 @@
 FROM php:8.2-apache
 
-# Dependensi sistem, sertifikat CA (SSL ke Neon), dan ekstensi PHP yang dipakai aplikasi
+# Dependensi sistem, sertifikat CA (SSL ke Neon), dan ekstensi PostgreSQL
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libpq-dev \
     libzip-dev \
-    libonig-dev \
+    libcurl4-openssl-dev \
     zip \
     unzip \
     && docker-php-ext-install -j$(nproc) \
     pdo \
     pdo_pgsql \
     pgsql \
-    mbstring \
+    curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Aktifkan modul rewrite dan headers, lalu HAPUS PAKSA MPM ganda

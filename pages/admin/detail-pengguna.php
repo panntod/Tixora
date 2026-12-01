@@ -24,7 +24,6 @@ if (!$user) {
     header('Location: ' . BASE_URL . '/admin/pengguna');
     exit;
 }
-$userIsActive = AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false);
 
 $activePage    = 'pengguna';
 $menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
@@ -38,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!ViewHelper::checkCsrf()) {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } elseif ($action === 'toggle_suspend') {
-        $isActive = $userIsActive;
+        $isActive = (bool)$user['is_active'];
         $newState = !$isActive;
         $alasan   = trim($_POST['alasan'] ?? '');
 
@@ -65,34 +64,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'kirim_reset') {
         $token = bin2hex(random_bytes(32));
-        $db->beginTransaction();
-        $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP
-            WHERE user_id = :uid AND used_at IS NULL")->execute(['uid' => $userId]);
-        $db->prepare("
-            INSERT INTO password_resets (user_id, token_hash, expires_at)
-            VALUES (:uid, :hash, CURRENT_TIMESTAMP + interval '60 minutes')
-        ")->execute([
-            'uid'  => $userId,
-            'hash' => hash('sha256', $token),
-        ]);
-        $db->commit();
-
-        $link = ViewHelper::absoluteUrl('/atur-ulang-kata-sandi?token=' . $token);
-
-        if (ViewHelper::isLocalRequest() && !MailHelper::isConfigured()) {
-            $_SESSION['admin_reset_link'] = $link;
-            $sent = true;
-        } else {
-            $sent = MailHelper::sendPasswordReset($user['email'], (string) $user['nama'], $link, 60, true);
+        try {
+            $link = MailHelper::publicUrl('/atur-ulang-kata-sandi?token=' . rawurlencode($token));
+        } catch (Throwable $e) {
+            error_log('[TIXORA][admin_password_reset] URL publik tidak valid: ' . get_class($e));
+            $errorMsg = 'URL publik aplikasi belum dikonfigurasi dengan benar.';
+            $link = '';
         }
-        header('Location: ' . BASE_URL . '/admin/detail-pengguna?id=' . urlencode($userId) . '&reset=' . ($sent ? '1' : 'gagal'));
-        exit;
+        if ($link !== '') {
+            $db->beginTransaction();
+            $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP
+                WHERE user_id = :uid AND used_at IS NULL")->execute(['uid' => $userId]);
+            $db->prepare("
+                INSERT INTO password_resets (user_id, token_hash, expires_at)
+                VALUES (:uid, :hash, CURRENT_TIMESTAMP + interval '60 minutes')
+            ")->execute([
+                'uid'  => $userId,
+                'hash' => hash('sha256', $token),
+            ]);
+            $db->commit();
+
+            if (ViewHelper::isLocalRequest() && !MailHelper::isConfigured()) {
+                $_SESSION['admin_reset_link'] = $link;
+                $sent = true;
+            } else {
+                $sent = MailHelper::sendPasswordReset($user['email'], (string) $user['nama'], $link, 60, true);
+                if (!$sent) {
+                    $db->prepare('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE token_hash = :hash AND used_at IS NULL')
+                        ->execute(['hash' => hash('sha256', $token)]);
+                }
+            }
+            header('Location: ' . BASE_URL . '/admin/detail-pengguna?id=' . urlencode($userId) . '&reset=' . ($sent ? '1' : 'gagal'));
+            exit;
+        }
     }
 }
 
 if (isset($_GET['saved'])) $successMsg = 'Perubahan tersimpan.';
 if (($_GET['reset'] ?? '') === 'gagal') {
-    $errorMsg = 'Tautan reset dibuat, tetapi email gagal terkirim. Periksa konfigurasi SMTP (SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD) dan log server.';
+    $errorMsg = 'Email gagal dikirim melalui Brevo. Periksa BREVO_API_KEY, MAIL_FROM_ADDRESS, status sender, ekstensi cURL, dan log server.';
 } elseif (isset($_GET['reset'])) {
     $successMsg = 'Tautan reset kata sandi telah dibuat dan dikirim ke email pengguna.';
 }
@@ -139,8 +149,8 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                         <h1 class="page-title"><?= htmlspecialchars($user['nama']) ?></h1>
                         <p class="page-subtitle">
                             <span class="badge badge-purple"><span class="badge-dot"></span><?= htmlspecialchars($user['role_nama']) ?></span>
-                            <span class="badge <?= $userIsActive ? 'badge-success' : 'badge-error' ?>">
-                                <span class="badge-dot"></span><?= $userIsActive ? 'Aktif' : 'Ditangguhkan' ?>
+                            <span class="badge <?= $user['is_active'] ? 'badge-success' : 'badge-error' ?>">
+                                <span class="badge-dot"></span><?= $user['is_active'] ? 'Aktif' : 'Ditangguhkan' ?>
                             </span>
                         </p>
                     </div>
@@ -178,7 +188,7 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                                 <div><dt>INSTITUSI</dt><dd><?= htmlspecialchars($user['institusi'] ?: '—') ?></dd></div>
                                 <div><dt>TERDAFTAR</dt><dd><?= date('d M Y', strtotime($user['created_at'])) ?></dd></div>
                                 <div><dt>TERAKHIR UPDATE</dt><dd><?= date('d M Y', strtotime($user['updated_at'])) ?></dd></div>
-                                <?php if (!$userIsActive && !empty($user['alasan_suspensi'])): ?>
+                                <?php if (!$user['is_active'] && !empty($user['alasan_suspensi'])): ?>
                                     <div class="wide">
                                         <dt>ALASAN SUSPENSI</dt>
                                         <dd><?= htmlspecialchars($user['alasan_suspensi']) ?></dd>
@@ -204,7 +214,7 @@ $initials = strtoupper(mb_substr($user['nama'], 0, 2));
                                       style="margin-top:16px;border-top:1px solid #E4E4EE;padding-top:16px">
                                     <?= ViewHelper::csrfField() ?>
                                     <input type="hidden" name="action" value="toggle_suspend">
-                                    <?php if ($userIsActive): ?>
+                                    <?php if ($user['is_active']): ?>
                                         <div>
                                             <label class="field-label">Alasan penangguhan</label>
                                             <textarea name="alasan" class="input" style="height:70px;width:100%" required

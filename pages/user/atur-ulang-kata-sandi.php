@@ -2,10 +2,16 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
+// Token reset berada di URL: cegah penyimpanan cache dan pengiriman referrer ke pihak lain.
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
+
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
 
-$token = trim($_GET['token'] ?? $_POST['token'] ?? '');
+$token = trim((string)($_GET['token'] ?? $_POST['token'] ?? ''));
 $tokenHash = hash('sha256', $token);
 $errorMessage = '';
 

@@ -35,37 +35,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($user && $allowedEmail && $allowedIp) {
             $token = bin2hex(random_bytes(32));
+            try {
+                $link = MailHelper::publicUrl('/atur-ulang-kata-sandi?token=' . rawurlencode($token));
+            } catch (Throwable $e) {
+                error_log('[TIXORA][password_reset] URL publik tidak valid: ' . get_class($e));
+                $link = '';
+            }
 
-            $db->beginTransaction();
-            // Token lama yang belum dipakai dinonaktifkan; hanya tautan terbaru yang berlaku.
-            $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE user_id = :uid AND used_at IS NULL")
-               ->execute(['uid' => $user['id']]);
-            $db->prepare("
-                INSERT INTO password_resets (user_id, token_hash, expires_at)
-                VALUES (:uid, :hash, CURRENT_TIMESTAMP + make_interval(mins => CAST(:menit AS integer)))
-            ")->execute([
-                'uid' => $user['id'],
-                'hash' => hash('sha256', $token),
-                'menit' => (string) RESET_TOKEN_MINUTES,
-            ]);
-            $db->commit();
+            if ($link !== '') {
+                $db->beginTransaction();
+                // Token lama yang belum dipakai dinonaktifkan; hanya tautan terbaru yang berlaku.
+                $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE user_id = :uid AND used_at IS NULL")
+                   ->execute(['uid' => $user['id']]);
+                $db->prepare("
+                    INSERT INTO password_resets (user_id, token_hash, expires_at)
+                    VALUES (:uid, :hash, CURRENT_TIMESTAMP + make_interval(mins => CAST(:menit AS integer)))
+                ")->execute([
+                    'uid' => $user['id'],
+                    'hash' => hash('sha256', $token),
+                    'menit' => (string) RESET_TOKEN_MINUTES,
+                ]);
+                $db->commit();
 
-            // absoluteUrl() memperhitungkan HTTPS di belakang proxy (X-Forwarded-Proto).
-            $link = ViewHelper::absoluteUrl('/atur-ulang-kata-sandi?token=' . $token);
-
-            if (ViewHelper::isLocalRequest() && !MailHelper::isConfigured()) {
-                // Lokal tanpa SMTP: tautan ditampilkan di halaman berikutnya.
-                $_SESSION['reset_link'] = $link;
-            } else {
-                $pendingMail = ['to' => $email, 'nama' => (string) $user['nama'], 'link' => $link];
+                if (ViewHelper::isLocalRequest() && !MailHelper::isConfigured()) {
+                    // Lokal tanpa konfigurasi Brevo: tautan uji ditampilkan di halaman berikutnya.
+                    $_SESSION['reset_link'] = $link;
+                } else {
+                    $pendingMail = ['to' => $email, 'nama' => (string) $user['nama'], 'link' => $link, 'token_hash' => hash('sha256', $token)];
+                }
             }
         }
 
         // Respons selalu sama agar tidak membocorkan email mana yang terdaftar.
-        // Redirect dikirim lebih dulu; email dikirim di latar belakang agar halaman tidak menunggu SMTP.
+        // Redirect dikirim lebih dulu; email dikirim setelah response ditutup agar halaman tidak menunggu provider.
         MailHelper::redirectThenContinue(BASE_URL . '/lupa-kata-sandi/terkirim');
         if ($pendingMail) {
-            MailHelper::sendPasswordReset($pendingMail['to'], $pendingMail['nama'], $pendingMail['link'], RESET_TOKEN_MINUTES);
+            if (!MailHelper::sendPasswordReset($pendingMail['to'], $pendingMail['nama'], $pendingMail['link'], RESET_TOKEN_MINUTES)) {
+                // Token yang tidak pernah terkirim tidak boleh tetap aktif.
+                $db->prepare('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE token_hash = :hash AND used_at IS NULL')
+                    ->execute(['hash' => $pendingMail['token_hash']]);
+            }
         }
         exit;
     }
