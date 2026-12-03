@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : __DIR__ . '/../../../api/helpers/BannerHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
 PaymentHelper::expireOverdue($db);
@@ -13,7 +14,8 @@ $eventId = trim($_GET['id'] ?? '');
 $event = null;
 if (!empty($eventId)) {
     $stmt = $db->prepare("
-        SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
+        SELECT e.*, ST_Y(e.location::geometry) AS location_latitude, ST_X(e.location::geometry) AS location_longitude,
+               COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
                COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
         FROM events e
         JOIN users u ON e.owner_id = u.id
@@ -111,6 +113,7 @@ $gcalUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE'
     <meta property="og:url" content="<?= htmlspecialchars($shareUrl) ?>">
     <?php if ($ogImage): ?><meta property="og:image" content="<?= htmlspecialchars($ogImage) ?>"><?php endif; ?>
     <link rel="stylesheet" href="<?= BASE_URL ?>/user/styles.css">
+    <?php require PAGES_DIR . '_spatial-assets.php'; ?>
     <script>
         function formatRupiah(n) {
             return n > 0 ? 'Rp' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : 'Gratis (Rp0)';
@@ -200,6 +203,20 @@ $gcalUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE'
                             <b><?= htmlspecialchars($event['nama_tempat']) ?></b><br>
                             <?= htmlspecialchars($event['kota']) ?>, Indonesia.
                         </p>
+                        <?php if ($event['location_latitude'] !== null && $event['location_longitude'] !== null): ?>
+                            <?php $mapDestination = (float) $event['location_latitude'] . ',' . (float) $event['location_longitude']; ?>
+                            <div class="tixora-map tixora-map--detail" data-spatial-location-map
+                                data-latitude="<?= htmlspecialchars((string) $event['location_latitude'], ENT_QUOTES) ?>"
+                                data-longitude="<?= htmlspecialchars((string) $event['location_longitude'], ENT_QUOTES) ?>"
+                                data-title="<?= htmlspecialchars($event['nama_tempat'], ENT_QUOTES) ?>"
+                                data-tile-url="<?= htmlspecialchars(SpatialHelper::tileUrl(), ENT_QUOTES) ?>"
+                                data-tile-attribution="<?= htmlspecialchars(SpatialHelper::tileAttribution(), ENT_QUOTES) ?>"
+                                aria-label="Peta lokasi event"></div>
+                            <p style="margin-top:12px"><a class="button secondary-button" target="_blank" rel="noopener noreferrer"
+                                href="https://www.google.com/maps/dir/?api=1&amp;destination=<?= rawurlencode($mapDestination) ?>">Buka navigasi Google Maps</a></p>
+                        <?php else: ?>
+                            <div class="alert alert-info" style="margin-top:12px">Penyelenggara belum menambahkan titik koordinat untuk lokasi acara ini.</div>
+                        <?php endif; ?>
                     </div>
                 </div>
 

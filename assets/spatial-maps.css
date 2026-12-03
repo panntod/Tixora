@@ -1,0 +1,61 @@
+/* Shared TIXORA spatial components. */
+.tixora-map {
+    width: 100%;
+    min-height: 300px;
+    height: 380px;
+    border: 1px solid #e2e4ef;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #f1f3f8;
+    z-index: 0;
+}
+.tixora-map--detail { height: 320px; }
+.tixora-map--explore { height: 440px; }
+.tixora-map--analytics { height: 520px; }
+.tixora-map--picker { height: 360px; }
+.spatial-picker { display: grid; gap: 12px; }
+.spatial-geocode { display: grid; gap: 8px; padding: 12px; border: 1px solid #e2e4ef; border-radius: 12px; background: #fafaff; }
+.spatial-geocode-row { display: flex; align-items: center; gap: 8px; }
+.spatial-geocode-row .input { min-width: 0; flex: 1; }
+.spatial-geocode-results { display: grid; gap: 6px; }
+.spatial-geocode-result { border: 1px solid #e2e4ef; background: #fff; border-radius: 8px; padding: 9px 11px; text-align: left; color: #282b40; cursor: pointer; font: inherit; font-size: 13px; }
+.spatial-geocode-result:hover { border-color: #4b34db; background: #f3f1ff; }
+.spatial-picker-help { color: #69708a; font-size: 13px; line-height: 1.5; margin: 0; }
+.spatial-coordinate-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.spatial-coordinate-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.spatial-status { color: #59617c; font-size: 13px; margin: 0; min-height: 20px; }
+.spatial-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 16px 0; }
+.spatial-toolbar .field { min-width: 150px; }
+.spatial-check { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; color: #454b64; font-size: 13px; font-weight: 600; }
+.spatial-check input { accent-color: #4b34db; }
+.spatial-nearby-results { display: grid; gap: 10px; margin: 14px 0 22px; }
+.spatial-nearby-item { display: flex; justify-content: space-between; gap: 14px; align-items: center; border: 1px solid #e2e4ef; padding: 12px 14px; border-radius: 12px; background: #fff; }
+.spatial-nearby-item a { color: #4430c5; font-weight: 700; text-decoration: none; }
+.spatial-nearby-meta { color: #69708a; font-size: 12px; margin-top: 4px; }
+.spatial-distance { color: #38305e; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.spatial-map-note { color: #69708a; font-size: 12px; margin-top: 8px; }
+.spatial-admin-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr); gap: 18px; align-items: start; }
+.spatial-city-list { width: 100%; border-collapse: collapse; }
+.spatial-city-list th, .spatial-city-list td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eceef5; font-size: 13px; }
+.spatial-city-list th { color: #69708a; font-size: 11px; letter-spacing: .04em; }
+.spatial-legend { display: flex; gap: 14px; flex-wrap: wrap; color: #69708a; font-size: 12px; margin: 10px 0; }
+.spatial-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.spatial-dot { width: 9px; height: 9px; border-radius: 50%; background: #4b34db; display: inline-block; }
+.spatial-dot--heat { background: #e55c42; }
+.spatial-cluster-icon { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: rgba(75,52,219,.88); color: #fff; border: 3px solid rgba(255,255,255,.88); font-weight: 800; box-shadow: 0 2px 10px rgba(20,20,40,.25); }
+.leaflet-popup-content { margin: 12px 14px; }
+.spatial-popup-title { font-weight: 800; color: #15172a; margin-bottom: 4px; }
+.spatial-popup-meta { color: #666d83; font-size: 12px; margin-bottom: 8px; }
+.spatial-popup-link { color: #4b34db; font-weight: 700; text-decoration: none; }
+@media (max-width: 900px) {
+    .spatial-admin-grid { grid-template-columns: 1fr; }
+    .tixora-map--analytics { height: 420px; }
+}
+@media (max-width: 620px) {
+    .tixora-map { height: 300px; }
+    .tixora-map--explore { height: 350px; }
+    .spatial-coordinate-fields { grid-template-columns: 1fr; }
+    .spatial-geocode-row { align-items: stretch; flex-direction: column; }
+    .spatial-geocode-row button { width: 100%; }
+    .spatial-nearby-item { align-items: flex-start; }
+}

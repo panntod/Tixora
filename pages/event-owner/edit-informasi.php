@@ -5,6 +5,7 @@ require_once defined('ROOT_DIR')
     ? ROOT_DIR . '/api/helpers/ViewHelper.php'
     : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/event-layout.php';
+require_once __DIR__ . '/../../api/helpers/SpatialHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -13,6 +14,11 @@ $id = $event['id'];
 
 $editable = in_array($event['status_verifikasi'], ['DRAF', 'DITOLAK'], true);
 $errorMsg = '';
+$locationStmt = $db->prepare('SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM events WHERE id = :id AND owner_id = :owner');
+$locationStmt->execute(['id' => $id, 'owner' => $owner['id']]);
+$savedLocation = $locationStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$locationLatitude = isset($savedLocation['latitude']) ? (string) $savedLocation['latitude'] : '';
+$locationLongitude = isset($savedLocation['longitude']) ? (string) $savedLocation['longitude'] : '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!ViewHelper::checkCsrf()) {
@@ -28,14 +34,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $kota           = trim($_POST['kota'] ?? '');
         $kategori       = trim($_POST['kategori'] ?? 'Seminar');
         $penyelenggara  = trim($_POST['nama_penyelenggara'] ?? '');
+        try {
+            $coordinates = SpatialHelper::parseCoordinates($_POST['latitude'] ?? '', $_POST['longitude'] ?? '');
+            $locationLatitude = (string) ($_POST['latitude'] ?? '');
+            $locationLongitude = (string) ($_POST['longitude'] ?? '');
+            if ($coordinates !== null) {
+                $locationLatitude = (string) $coordinates['latitude'];
+                $locationLongitude = (string) $coordinates['longitude'];
+            }
+        } catch (InvalidArgumentException $e) {
+            $coordinates = null;
+            $errorMsg = $e->getMessage();
+        }
 
-        if (!$judul || !$deskripsi || !$tanggalMulai || !$tanggalSelesai || !$tempat || !$kota) {
+        if (!$errorMsg && (!$judul || !$deskripsi || !$tanggalMulai || !$tanggalSelesai || !$tempat || !$kota)) {
             $errorMsg = 'Semua kolom wajib diisi.';
-        } elseif (strtotime($tanggalSelesai) <= strtotime($tanggalMulai)) {
+        } elseif (!$errorMsg && strtotime($tanggalSelesai) <= strtotime($tanggalMulai)) {
             $errorMsg = 'Waktu selesai harus setelah waktu mulai.';
-        } elseif (mb_strlen($penyelenggara) > 255) {
+        } elseif (!$errorMsg && mb_strlen($penyelenggara) > 255) {
             $errorMsg = 'Nama penyelenggara maksimal 255 karakter.';
-        } else {
+        } elseif (!$errorMsg) {
             $db->prepare("
                 UPDATE events SET
                     judul_event = :judul,
@@ -46,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     tanggal_selesai = :ts,
                     nama_tempat = :tempat,
                     kota = :kota,
+                    location = CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND owner_id = :owner_id
             ")->execute([
@@ -57,6 +76,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'ts'       => $tanggalSelesai,
                 'tempat'   => $tempat,
                 'kota'     => $kota,
+                'has_location' => $coordinates !== null ? 1 : 0,
+                'latitude' => $coordinates['latitude'] ?? null,
+                'longitude' => $coordinates['longitude'] ?? null,
                 'id'       => $id,
                 'owner_id' => $owner['id'],
             ]);
@@ -73,7 +95,7 @@ $subtitle = EO::badge(EO::eventBadge($event['status_verifikasi']))
     . ($editable ? 'Dapat diedit' : 'Tidak dapat diedit pada status ini')
     . '</span>';
 
-EO::open($db, $owner, $event, '', $subtitle, '', $editable ? 'Edit informasi acara' : 'Informasi acara', $editable ? 'Edit' : 'Informasi');
+EO::open($db, $owner, $event, '', $subtitle, '', $editable ? 'Edit informasi acara' : 'Informasi acara', $editable ? 'Edit' : 'Informasi', true);
 ?>
 <div class="stack gap-24" style="width:880px">
     <?php if ($successMsg): ?>
@@ -158,6 +180,30 @@ EO::open($db, $owner, $event, '', $subtitle, '', $editable ? 'Edit informasi aca
                         <input type="text" name="kota" class="input" required maxlength="100"
                             value="<?= EO::e($event['kota']) ?>" <?= $editable ? '' : 'disabled' ?>>
                     </div>
+                </div>
+                <div class="spatial-picker" data-spatial-picker data-disabled="<?= $editable ? '0' : '1' ?>" data-tile-url="<?= EO::e(SpatialHelper::tileUrl()) ?>" data-tile-attribution="<?= EO::e(SpatialHelper::tileAttribution()) ?>">
+                    <div>
+                        <label class="field-label">Titik lokasi event (opsional, WGS84)</label>
+                        <p class="spatial-picker-help">Klik peta atau geser marker untuk memperbarui titik lokasi. Lokasi perangkat hanya titik awal—verifikasi posisi venue. Koordinat dapat dikosongkan bila belum tersedia.</p>
+                    </div>
+                    <?php if ($editable): ?>
+                    <div class="spatial-geocode">
+                                    <label class="field-label">Cari alamat atau nama venue (opsional)</label>
+                                    <div class="spatial-geocode-row">
+                                        <input type="search" class="input" maxlength="180" data-spatial-geocode-query placeholder="Contoh: Gedung Kuliah, Malang">
+                                        <button type="button" class="button secondary-button" data-spatial-geocode-button data-endpoint="<?= htmlspecialchars(BASE_URL . '/api/spatial/geocode', ENT_QUOTES, 'UTF-8') ?>">Cari alamat</button>
+                                    </div>
+                                    <p class="spatial-picker-help">Pencarian hanya dilakukan saat tombol ditekan. Teks alamat dikirim ke OpenStreetMap Nominatim; hasil pencarian © OpenStreetMap contributors. Pilih hasil yang benar lalu periksa kembali posisi marker.</p>
+                                    <div class="spatial-geocode-results" data-spatial-geocode-results aria-live="polite"></div>
+                                </div>
+                    <?php endif; ?>
+                                <div class="tixora-map tixora-map--picker" data-spatial-picker-map aria-label="Peta lokasi event"></div>
+                    <div class="spatial-coordinate-fields">
+                        <div><label class="field-label" for="event-latitude">Latitude</label><input class="input" type="number" id="event-latitude" name="latitude" step="any" min="-90" max="90" value="<?= EO::e($locationLatitude) ?>" <?= $editable ? '' : 'disabled' ?>></div>
+                        <div><label class="field-label" for="event-longitude">Longitude</label><input class="input" type="number" id="event-longitude" name="longitude" step="any" min="-180" max="180" value="<?= EO::e($locationLongitude) ?>" <?= $editable ? '' : 'disabled' ?>></div>
+                    </div>
+                    <?php if ($editable): ?><div class="spatial-coordinate-actions"><button type="button" class="button secondary-button" data-spatial-locate>Gunakan lokasi perangkat (opsional)</button><button type="button" class="button secondary-button" data-spatial-clear>Hapus titik</button></div><?php endif; ?>
+                    <p class="spatial-status" data-spatial-status aria-live="polite"></p>
                 </div>
             </div>
         </div>

@@ -374,6 +374,7 @@ final class EventHelper
             <meta charset="utf-8">
             <title>TIXORA — Organizer — Buat Acara</title>
             <link rel="stylesheet" href="<?= BASE_URL ?>/event-owner/styles.css">
+            <?php if ($step === 1): require ROOT_DIR . '/pages/_spatial-assets.php'; endif; ?>
             <style>
                 input.input,
                 select.input,

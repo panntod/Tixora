@@ -505,6 +505,9 @@ $routes = [
     'admin/laporan' =>
         'admin/laporan.php',
 
+    'admin/sebaran-spasial' =>
+        'admin/sebaran-spasial.php',
+
 ];
 
 

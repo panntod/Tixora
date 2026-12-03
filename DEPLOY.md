@@ -163,3 +163,57 @@ docker compose exec app php bin/test-email.php alamat-tujuan@example.com
 Jika gagal, periksa log aplikasi dengan prefix `[TIXORA][mail]`, API key, status verifikasi sender, izin pengiriman transactional, konektivitas jaringan, dan ketersediaan ekstensi cURL. Aplikasi hanya menyatakan pengiriman berhasil jika Brevo mengembalikan HTTP 201 dan `messageId`. Response provider mentah dan API key tidak dicatat ke log.
 
 **Catatan:** pengujian email dari lingkungan ini tidak dilakukan karena membutuhkan credential Brevo dan akses jaringan deployment.
+
+## 🗺️ Data Spasial Event (PostGIS dan Peta)
+
+Package spasial menambahkan migration additive `020_spatial_event_locations.sql`. Migration mengaktifkan PostGIS, menambah `events.location GEOGRAPHY(POINT,4326)` nullable, membuat GiST index untuk titik yang tersedia, dan membuat cache hasil geocoding. Data event lama tidak di-geocode atau diubah; lokasi tetap `NULL` sampai Event Owner memilih titik.
+
+### 1. Periksa PostGIS sebelum deployment
+
+Jalankan pada branch/database Neon testing terlebih dahulu:
+
+```sql
+SHOW server_version;
+SELECT name, default_version, installed_version
+FROM pg_available_extensions
+WHERE name = 'postgis';
+```
+
+Jika `postgis` tidak terdaftar sebagai extension yang tersedia, hentikan deployment spasial dan pastikan versi/plan Neon mendukungnya. Setelah migration berhasil:
+
+```sql
+SELECT PostGIS_Full_Version();
+SELECT COUNT(*) AS events_with_location FROM events WHERE location IS NOT NULL;
+```
+
+Jangan mengaktifkan extension atau menjalankan migration pada database produksi sebelum backup dan pemeriksaan kompatibilitas dilakukan. `bin/migrate.php` akan memproses migration 020 secara berurutan saat `AUTO_MIGRATE=true`; jika deployment memakai migrasi manual, jalankan `php bin/migrate.php` setelah preflight.
+
+### 2. Konfigurasi tile provider
+
+Opsional:
+
+| Variable | Contoh | Keterangan |
+|---|---|---|
+| `TIXORA_MAP_TILE_URL` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | URL template tile HTTPS yang memuat `{z}`, `{x}`, `{y}`. |
+| `TIXORA_MAP_ATTRIBUTION` | `© OpenStreetMap contributors` | Atribusi yang tampil di peta. |
+
+Default menggunakan tile standar OpenStreetMap. Server tile publik OSM tidak mempunyai SLA; wajib menampilkan atribusi, browser harus mengirim Referer, cache harus dihormati, dan aplikasi tidak boleh melakukan bulk download/prefetch. `docker/apache.conf` menggunakan `strict-origin-when-cross-origin`, sehingga origin tetap dikirim untuk request lintas origin. Untuk produksi atau beban tinggi, konfigurasi provider tile yang memberikan SLA dan batas penggunaan yang sesuai. Jangan menaruh secret server-side pada URL tile yang ditampilkan di browser; gunakan public key yang dibatasi referrer sesuai kebijakan provider.
+
+### 3. Pencarian alamat
+
+Form Event Owner menyediakan pencarian alamat eksplisit (tombol Cari alamat, tidak melakukan autocomplete) melalui public Nominatim. Query dikirim ke provider, hasil disimpan di `spatial_geocode_cache` selama 30 hari, dan permintaan cache miss dibatasi secara global maksimal satu per detik. Pencarian memerlukan ekstensi PHP cURL (telah ditambahkan pada Dockerfile), koneksi HTTPS keluar, dan `TIXORA_PUBLIC_URL` yang benar agar User-Agent dapat mengidentifikasi aplikasi. Jika provider tidak tersedia atau terkena rate limit, Event Owner tetap dapat memilih titik pada peta secara manual atau memasukkan koordinat.
+
+Kebijakan penggunaan Nominatim: https://operations.osmfoundation.org/policies/nominatim/ . Jangan mengubah pencarian tombol menjadi autocomplete atau mengirim banyak request per ketikan.
+
+### 4. Verifikasi setelah deploy
+
+1. Buka halaman pembuatan event sebagai EVENT_OWNER; pilih titik/hasil pencarian dan simpan draf.
+2. Periksa `events.location` untuk event tersebut dengan `ST_Y(location::geometry)` dan `ST_X(location::geometry)`.
+3. Terbitkan event sesuai workflow normal; buka detail sebagai peserta untuk memeriksa marker dan tautan navigasi.
+4. Buka Jelajah Acara; peta hanya memuat event `TERBIT` dengan lokasi non-null.
+5. Uji Nearby Events menggunakan izin geolokasi browser. Koordinat perangkat dikirim melalui POST dan tidak disimpan.
+6. Buka `/admin/sebaran-spasial` sebagai ADMIN dan periksa ringkasan, tabel kota, cluster, dan heatmap.
+
+### 5. Rollback aplikasi
+
+Migration 020 bersifat additive dan tidak mengubah data event lama. Rollback aplikasi dapat dilakukan dengan mengembalikan file source delta. Jangan otomatis menghapus extension, kolom, index, atau cache table setelah data lokasi mulai digunakan. Penghapusan schema spasial harus diperlakukan sebagai migration terpisah setelah memastikan tidak ada data atau versi aplikasi yang bergantung kepadanya.

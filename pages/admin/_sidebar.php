@@ -35,6 +35,9 @@ $menungguCount = (int)($menungguCount ?? 0);
     <a class="side-item <?= $activePage === 'laporan' ? 'side-item-active' : '' ?>"
        href="<?= BASE_URL ?>/admin/laporan">Laporan</a>
 
+    <a class="side-item <?= $activePage === 'spatial' ? 'side-item-active' : '' ?>"
+       href="<?= BASE_URL ?>/admin/sebaran-spasial">Sebaran event</a>
+
     <a class="side-item <?= $activePage === 'notifikasi' ? 'side-item-active' : '' ?>"
        href="<?= BASE_URL ?>/admin/notifikasi">Notifikasi</a>
 

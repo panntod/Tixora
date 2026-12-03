@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../../api/helpers/EventHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -15,7 +16,14 @@ $val = array_fill_keys($fields, '');
 $val['nama_penyelenggara'] = (string) $owner['nama'];
 $val['kategori'] = 'Seminar';
 $val['kota'] = 'Malang';
+$locationLatitude = '';
+$locationLongitude = '';
 if ($event) {
+    $locationStmt = $db->prepare('SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM events WHERE id = :id AND owner_id = :owner');
+    $locationStmt->execute(['id' => $event['id'], 'owner' => $owner['id']]);
+    $savedLocation = $locationStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $locationLatitude = isset($savedLocation['latitude']) ? (string) $savedLocation['latitude'] : '';
+    $locationLongitude = isset($savedLocation['longitude']) ? (string) $savedLocation['longitude'] : '';
     foreach ($fields as $f) {
         $val[$f] = (string) ($event[$f] ?? '');
     }
@@ -44,9 +52,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $val[$f] = trim((string) ($_POST[$f] ?? ''));
         }
         $errors = EventHelper::validateInfo($val);
+        try {
+            $coordinates = SpatialHelper::parseCoordinates($_POST['latitude'] ?? '', $_POST['longitude'] ?? '');
+            $locationLatitude = $coordinates['latitude'] ?? '';
+            $locationLongitude = $coordinates['longitude'] ?? '';
+        } catch (InvalidArgumentException $e) {
+            $coordinates = null;
+            $errors['location'] = $e->getMessage();
+        }
         if ($aksi === 'draf') {
             // Simpan draf boleh belum lengkap: hanya nama acara (dan kategori) yang wajib.
-            $errors = array_intersect_key($errors, ['judul_event' => 1, 'kategori' => 1]);
+            $errors = array_intersect_key($errors, ['judul_event' => 1, 'kategori' => 1, 'location' => 1]);
         }
         $posterError = EventHelper::checkPoster($_FILES['poster'] ?? []);
         if ($posterError) {
@@ -76,12 +92,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'tempat' => $val['nama_tempat'],
                     'kota' => $val['kota'],
                     'penyelenggara' => $val['nama_penyelenggara'] !== '' ? mb_substr($val['nama_penyelenggara'], 0, 255) : null,
+                    'latitude' => $coordinates['latitude'] ?? null,
+                    'longitude' => $coordinates['longitude'] ?? null,
+                    'has_location' => $coordinates !== null ? 1 : 0,
                 ];
                 try {
                     $db->beginTransaction();
                     if ($event) {
                         $sql = "UPDATE events SET judul_event = :judul, kategori = :kategori, deskripsi = :deskripsi,
-                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara"
+                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara,
+                                    location = CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END"
                             . ($posterPath ? ", banner_url = :banner" : "")
                             . ", updated_at = CURRENT_TIMESTAMP
                                 WHERE id = :id AND owner_id = :owner";
@@ -95,8 +115,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $stmt = $db->prepare("
                             INSERT INTO events (owner_id, judul_event, deskripsi, kategori, kuota, tanggal_mulai, tanggal_selesai,
-                                                nama_tempat, kota, nama_penyelenggara, banner_url, status_verifikasi)
-                            VALUES (:owner, :judul, :deskripsi, :kategori, 0, :mulai, :selesai, :tempat, :kota, :penyelenggara, :banner, 'DRAF')
+                                                nama_tempat, kota, nama_penyelenggara, banner_url, status_verifikasi, location)
+                            VALUES (:owner, :judul, :deskripsi, :kategori, 0, :mulai, :selesai, :tempat, :kota, :penyelenggara, :banner, 'DRAF',
+                                    CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END)
                             RETURNING id");
                         $params['owner'] = $owner['id'];
                         $params['banner'] = $posterPath;
@@ -233,6 +254,29 @@ EventHelper::renderTop($db, $owner, 1, $event);
                                     <input type="text" id="kota" name="kota" class="input<?= $cls('kota') ?>" maxlength="100" value="<?= $h($val['kota']) ?>">
                                     <?php if ($err('kota')): ?><p class="help help-error"><?= $h($err('kota')) ?></p><?php endif; ?>
                                 </div>
+                            </div>
+                            <div class="spatial-picker" data-spatial-picker data-tile-url="<?= $h(SpatialHelper::tileUrl()) ?>" data-tile-attribution="<?= $h(SpatialHelper::tileAttribution()) ?>">
+                                <div>
+                                    <label class="field-label">Titik lokasi event (opsional, WGS84)</label>
+                                    <p class="spatial-picker-help">Klik peta untuk memilih titik yang tepat, atau geser marker ke lokasi gedung/venue. Lokasi perangkat hanya titik awal—pastikan marker benar-benar berada di venue. Anda juga dapat memasukkan koordinat secara manual.</p>
+                                </div>
+                                <div class="spatial-geocode">
+                                    <label class="field-label">Cari alamat atau nama venue (opsional)</label>
+                                    <div class="spatial-geocode-row">
+                                        <input type="search" class="input" maxlength="180" data-spatial-geocode-query placeholder="Contoh: Gedung Kuliah, Malang">
+                                        <button type="button" class="button secondary-button" data-spatial-geocode-button data-endpoint="<?= htmlspecialchars(BASE_URL . '/api/spatial/geocode', ENT_QUOTES, 'UTF-8') ?>">Cari alamat</button>
+                                    </div>
+                                    <p class="spatial-picker-help">Pencarian hanya dilakukan saat tombol ditekan. Teks alamat dikirim ke OpenStreetMap Nominatim; hasil pencarian © OpenStreetMap contributors. Pilih hasil yang benar lalu periksa kembali posisi marker.</p>
+                                    <div class="spatial-geocode-results" data-spatial-geocode-results aria-live="polite"></div>
+                                </div>
+                                <div class="tixora-map tixora-map--picker" data-spatial-picker-map aria-label="Peta pemilihan lokasi event"></div>
+                                <div class="spatial-coordinate-fields">
+                                    <div><label class="field-label" for="event-latitude">Latitude</label><input class="input" type="number" id="event-latitude" name="latitude" step="any" min="-90" max="90" value="<?= $h($locationLatitude) ?>" placeholder="Contoh: -7.9666"></div>
+                                    <div><label class="field-label" for="event-longitude">Longitude</label><input class="input" type="number" id="event-longitude" name="longitude" step="any" min="-180" max="180" value="<?= $h($locationLongitude) ?>" placeholder="Contoh: 112.6326"></div>
+                                </div>
+                                <div class="spatial-coordinate-actions"><button type="button" class="button secondary-button" data-spatial-locate>Gunakan lokasi perangkat</button><button type="button" class="button secondary-button" data-spatial-clear>Hapus titik</button></div>
+                                <p class="spatial-status" data-spatial-status aria-live="polite"></p>
+                                <?php if ($err('location')): ?><p class="help help-error"><?= $h($err('location')) ?></p><?php endif; ?>
                             </div>
                         </div>
                     </div>

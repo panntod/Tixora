@@ -171,7 +171,8 @@ final class EO
         string $subtitleHtml,
         string $actionsHtml = '',
         ?string $title = null,
-        string $crumbLast = ''
+        string $crumbLast = '',
+        bool $spatialAssets = false
     ): void {
         $short = self::shortName((string) $event['judul_event']);
         $crumb = '<a href="' . BASE_URL . '/event-owner/acara-saya" class="crumb-link">Acara saya</a> / '
@@ -188,6 +189,7 @@ final class EO
     <meta name="csrf-token" content="<?= self::e(AuthHelper::generateCsrfToken()) ?>">
     <title>TIXORA — Organizer — <?= self::e($crumbLast !== '' ? $crumbLast : 'Ringkasan Acara') ?></title>
     <link rel="stylesheet" href="<?= BASE_URL ?>/event-owner/styles.css">
+    <?php if ($spatialAssets): require ROOT_DIR . '/pages/_spatial-assets.php'; endif; ?>
 </head>
 
 <body>

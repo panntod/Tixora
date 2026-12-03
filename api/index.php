@@ -69,6 +69,7 @@ require_once __DIR__ . '/controllers/UserController.php';
 require_once __DIR__ . '/controllers/OwnerController.php';
 require_once __DIR__ . '/controllers/AdminController.php';
 require_once __DIR__ . '/controllers/ScannerController.php';
+require_once __DIR__ . '/controllers/SpatialController.php';
 
 // Ambil jalur URI dan bersihkan dari query string & base path
 $requestUri = rawurldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?? '/');
@@ -113,6 +114,7 @@ $allowedMethods = [
     'admin/stats' => ['GET'], 'admin/event-queue' => ['GET'], 'admin/event-detail' => ['GET'],
     'admin/verify-event' => ['POST', 'PATCH'], 'admin/users' => ['GET'], 'admin/suspend-user' => ['POST', 'PATCH'],
     'admin/notifications' => ['GET'], 'admin/notifications-read' => ['POST', 'PATCH'], 'scanner/scan' => ['POST'],
+    'spatial/events' => ['GET'], 'spatial/nearby' => ['POST'], 'spatial/geocode' => ['POST'],
 ];
 $routeKey = $endpoint . '/' . $action;
 if (isset($allowedMethods[$routeKey]) && !in_array($method, $allowedMethods[$routeKey], true)) {
@@ -228,6 +230,20 @@ switch ($endpoint) {
             $adminController->markAllNotificationsAsRead();
         } else {
             ApiResponse::error('Endpoint Admin tidak ditemukan.', 'ENDPOINT_NOT_FOUND', null, 404);
+        }
+        break;
+
+    case 'spatial':
+        // Endpoint baca-saja: hanya event yang boleh dipublikasikan yang dikirim ke peta publik.
+        $spatialController = new SpatialController();
+        if ($action === 'events' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            $spatialController->getPublicEvents();
+        } elseif ($action === 'nearby' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $spatialController->findNearbyEvents();
+        } elseif ($action === 'geocode' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $spatialController->searchVenue();
+        } else {
+            ApiResponse::error('Endpoint Spatial tidak ditemukan.', 'ENDPOINT_NOT_FOUND', null, 404);
         }
         break;
 

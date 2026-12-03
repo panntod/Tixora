@@ -131,3 +131,23 @@ Migrasi `api/migrations/012_pengajuan_akun_penyelenggara.sql` hanya **menambah**
 TIXORA menggunakan Brevo Transactional Email API (`POST https://api.brevo.com/v3/smtp/email`), bukan SMTP atau `mail()` PHP. Atur `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, dan `TIXORA_PUBLIC_URL` pada environment server. Sender harus sudah diverifikasi di akun Brevo. `TIXORA_PUBLIC_URL` harus menggunakan HTTPS di production. Jangan pernah menyimpan API key ke repository atau frontend.
 
 Uji satu alamat email yang Anda kuasai dengan `php bin/test-email.php alamat-tujuan@example.com` (atau jalankan melalui container). Pengujian eksternal membutuhkan API key valid, sender terverifikasi, ekstensi PHP cURL, dan akses jaringan.
+
+## Data spasial event (PostGIS + Leaflet)
+
+Fitur lokasi event menyimpan titik WGS84 opsional pada `events.location` dengan tipe `GEOGRAPHY(POINT,4326)` dan partial GiST index. Event lama tetap valid dengan `location = NULL`. Event Owner dapat memilih titik pada peta, mencari alamat melalui pencarian eksplisit (bukan autocomplete), menggeser marker, atau memasukkan latitude/longitude secara manual. Peserta melihat peta di detail event, membuka navigasi Google Maps, menjelajah marker event terbit, serta mencari event di sekitar perangkat dalam radius 1–50 km. Posisi perangkat hanya dikirim melalui POST untuk pencarian saat itu dan tidak disimpan.
+
+Migration spasial baru adalah `api/migrations/020_spatial_event_locations.sql`. Periksa ketersediaan PostGIS pada target database sebelum menjalankan `php bin/migrate.php`:
+
+```sql
+SHOW server_version;
+SELECT name, default_version, installed_version
+FROM pg_available_extensions WHERE name = 'postgis';
+-- Setelah extension diaktifkan:
+SELECT PostGIS_Full_Version();
+```
+
+Konfigurasi peta opsional: `TIXORA_MAP_TILE_URL` (template HTTPS berisi `{z}/{x}/{y}`) dan `TIXORA_MAP_ATTRIBUTION`. Default development menggunakan tile standar OpenStreetMap dengan atribusi yang terlihat. Tile publik OpenStreetMap bersifat best-effort, tidak memiliki SLA, dan memiliki kebijakan caching, identifikasi, atribusi, serta larangan bulk download; pilih provider tile berkontrak untuk produksi atau volume yang meningkat. Lihat [kebijakan tile OSM](https://operations.osmfoundation.org/policies/tiles/).
+
+API spasial: `GET /api/spatial/events` (GeoJSON event terbit dalam viewport), `POST /api/spatial/nearby` (pencarian radius; koordinat dikirim dalam JSON body), dan `POST /api/spatial/geocode` (khusus EVENT_OWNER; pencarian alamat eksplisit menggunakan Nominatim, hasil di-cache 30 hari dan request global dibatasi maksimal satu per detik). Pencarian Nominatim bukan autocomplete. Heatmap Admin adalah visualisasi kepadatan titik event, bukan analisis statistik peserta atau wilayah.
+
+Dokumentasi lengkap: [`docs/SPATIAL_FEATURES.md`](docs/SPATIAL_FEATURES.md).

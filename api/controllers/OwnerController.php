@@ -6,6 +6,7 @@ require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
 require_once __DIR__ . '/../helpers/EventOperationsHelper.php';
 require_once __DIR__ . '/../helpers/EventAuditHelper.php';
+require_once __DIR__ . '/../helpers/SpatialHelper.php';
 
 /**
  * Controller Modul Event Owner (Penyelenggara Acara) Tixora
@@ -180,6 +181,11 @@ class OwnerController
         $namaTempat = trim($input['nama_tempat'] ?? $input['namaTempat'] ?? '');
         $kota = trim($input['kota'] ?? '');
         $bannerUrl = trim($input['banner_url'] ?? $input['bannerUrl'] ?? $input['posterUrl'] ?? '');
+        try {
+            $coordinates = SpatialHelper::parseCoordinates($input['latitude'] ?? '', $input['longitude'] ?? '');
+        } catch (InvalidArgumentException $e) {
+            ApiResponse::error($e->getMessage(), 'INVALID_COORDINATES', null, 422);
+        }
 
         // Jika banner kosong, pilih banner default secara acak
         if ($bannerUrl === '') {
@@ -197,10 +203,11 @@ class OwnerController
             $stmt = $this->db->prepare("
                 INSERT INTO events (
                     owner_id, judul_event, deskripsi, kategori, kuota, 
-                    tanggal_mulai, tanggal_selesai, nama_tempat, kota, banner_url, status_verifikasi
+                    tanggal_mulai, tanggal_selesai, nama_tempat, kota, banner_url, status_verifikasi, location
                 ) VALUES (
-                    :owner_id, :judul_event, :deskripsi, :kategori, :kuota, 
-                    :tanggal_mulai, :tanggal_selesai, :nama_tempat, :kota, :banner_url, 'DRAF'
+                    :owner_id, :judul_event, :deskripsi, :kategori, :kuota,
+                    :tanggal_mulai, :tanggal_selesai, :nama_tempat, :kota, :banner_url, 'DRAF',
+                    CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END
                 ) RETURNING id
             ");
 
@@ -214,7 +221,10 @@ class OwnerController
                 'tanggal_selesai' => $tanggalSelesai,
                 'nama_tempat' => $namaTempat,
                 'kota' => $kota,
-                'banner_url' => $bannerUrl
+                'banner_url' => $bannerUrl,
+                'has_location' => $coordinates !== null ? 1 : 0,
+                'latitude' => $coordinates['latitude'] ?? null,
+                'longitude' => $coordinates['longitude'] ?? null,
             ]);
 
             $newId = $stmt->fetchColumn();
@@ -250,6 +260,14 @@ class OwnerController
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+        $locationChanged = array_key_exists('latitude', $input) || array_key_exists('longitude', $input);
+        try {
+            $coordinates = $locationChanged
+                ? SpatialHelper::parseCoordinates($input['latitude'] ?? '', $input['longitude'] ?? '')
+                : null;
+        } catch (InvalidArgumentException $e) {
+            ApiResponse::error($e->getMessage(), 'INVALID_COORDINATES', null, 422);
+        }
 
         try {
             $this->db->beginTransaction();
@@ -332,6 +350,9 @@ class OwnerController
                     nama_tempat = COALESCE(:nama_tempat, nama_tempat),
                     kota = COALESCE(:kota, kota),
                     banner_url = COALESCE(:banner_url, banner_url),
+                    location = CASE WHEN CAST(:location_changed AS integer) = 1 THEN
+                        CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END
+                        ELSE location END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND owner_id = :owner_id
             ");
@@ -345,12 +366,16 @@ class OwnerController
                 'nama_tempat' => $input['nama_tempat'] ?? $input['namaTempat'] ?? null,
                 'kota' => $input['kota'] ?? null,
                 'banner_url' => $input['banner_url'] ?? $input['bannerUrl'] ?? $input['posterUrl'] ?? null,
+                'location_changed' => $locationChanged ? 1 : 0,
+                'has_location' => $coordinates !== null ? 1 : 0,
+                'latitude' => $coordinates['latitude'] ?? null,
+                'longitude' => $coordinates['longitude'] ?? null,
                 'id' => $eventId,
                 'owner_id' => $this->ownerId
             ]);
             $changedFields = array_values(array_intersect(
                 ['judul_event', 'judulEvent', 'deskripsi', 'kategori', 'kuota', 'tanggal_mulai', 'tanggalMulai',
-                 'tanggal_selesai', 'tanggalSelesai', 'nama_tempat', 'namaTempat', 'kota', 'banner_url', 'bannerUrl', 'posterUrl'],
+                 'tanggal_selesai', 'tanggalSelesai', 'nama_tempat', 'namaTempat', 'kota', 'banner_url', 'bannerUrl', 'posterUrl', 'latitude', 'longitude'],
                 array_keys($input)
             ));
             EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'event.update', 'event', $eventId, [
