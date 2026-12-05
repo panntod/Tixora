@@ -13,8 +13,11 @@ $eventId = trim($_GET['id'] ?? '');
 
 $event = null;
 if (!empty($eventId)) {
+    $locationSelect = SpatialHelper::hasLocationColumn($db)
+        ? 'ST_Y(e.location::geometry) AS location_latitude, ST_X(e.location::geometry) AS location_longitude,'
+        : 'NULL AS location_latitude, NULL AS location_longitude,';
     $stmt = $db->prepare("
-        SELECT e.*, ST_Y(e.location::geometry) AS location_latitude, ST_X(e.location::geometry) AS location_longitude,
+        SELECT e.*, " . $locationSelect . "
                COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
                COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
         FROM events e

@@ -14,9 +14,13 @@ $id = $event['id'];
 
 $editable = in_array($event['status_verifikasi'], ['DRAF', 'DITOLAK'], true);
 $errorMsg = '';
-$locationStmt = $db->prepare('SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM events WHERE id = :id AND owner_id = :owner');
-$locationStmt->execute(['id' => $id, 'owner' => $owner['id']]);
-$savedLocation = $locationStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$hasLocation = SpatialHelper::hasLocationColumn($db);
+$savedLocation = [];
+if ($hasLocation) {
+    $locationStmt = $db->prepare('SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM events WHERE id = :id AND owner_id = :owner');
+    $locationStmt->execute(['id' => $id, 'owner' => $owner['id']]);
+    $savedLocation = $locationStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+}
 $locationLatitude = isset($savedLocation['latitude']) ? (string) $savedLocation['latitude'] : '';
 $locationLongitude = isset($savedLocation['longitude']) ? (string) $savedLocation['longitude'] : '';
 
@@ -54,6 +58,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!$errorMsg && mb_strlen($penyelenggara) > 255) {
             $errorMsg = 'Nama penyelenggara maksimal 255 karakter.';
         } elseif (!$errorMsg) {
+            $locationSql = $hasLocation ? 'location = ' . SpatialHelper::pointSql() . ',' : '';
+            $updateParams = [
+                'judul'    => $judul,
+                'deskripsi'=> $deskripsi,
+                'kategori' => $kategori,
+                'penyelenggara' => $penyelenggara !== '' ? $penyelenggara : null,
+                'tm'       => $tanggalMulai,
+                'ts'       => $tanggalSelesai,
+                'tempat'   => $tempat,
+                'kota'     => $kota,
+                'id'       => $id,
+                'owner_id' => $owner['id'],
+            ];
+            if ($hasLocation) {
+                $updateParams['has_location'] = $coordinates !== null ? 1 : 0;
+                $updateParams['latitude'] = $coordinates['latitude'] ?? null;
+                $updateParams['longitude'] = $coordinates['longitude'] ?? null;
+            }
             $db->prepare("
                 UPDATE events SET
                     judul_event = :judul,
@@ -64,24 +86,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     tanggal_selesai = :ts,
                     nama_tempat = :tempat,
                     kota = :kota,
-                    location = CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END,
+                    {$locationSql}
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND owner_id = :owner_id
-            ")->execute([
-                'judul'    => $judul,
-                'deskripsi'=> $deskripsi,
-                'kategori' => $kategori,
-                'penyelenggara' => $penyelenggara !== '' ? $penyelenggara : null,
-                'tm'       => $tanggalMulai,
-                'ts'       => $tanggalSelesai,
-                'tempat'   => $tempat,
-                'kota'     => $kota,
-                'has_location' => $coordinates !== null ? 1 : 0,
-                'latitude' => $coordinates['latitude'] ?? null,
-                'longitude' => $coordinates['longitude'] ?? null,
-                'id'       => $id,
-                'owner_id' => $owner['id'],
-            ]);
+            ")->execute($updateParams);
             header('Location: ' . EO::url('edit-informasi', $id) . '?saved=1');
             exit;
         }

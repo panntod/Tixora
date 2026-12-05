@@ -200,18 +200,18 @@ class OwnerController
         }
 
         try {
+            $hasLocation = SpatialHelper::hasLocationColumn($this->db);
             $stmt = $this->db->prepare("
                 INSERT INTO events (
                     owner_id, judul_event, deskripsi, kategori, kuota, 
-                    tanggal_mulai, tanggal_selesai, nama_tempat, kota, banner_url, status_verifikasi, location
+                    tanggal_mulai, tanggal_selesai, nama_tempat, kota, banner_url, status_verifikasi" . ($hasLocation ? ', location' : '') . "
                 ) VALUES (
                     :owner_id, :judul_event, :deskripsi, :kategori, :kuota,
-                    :tanggal_mulai, :tanggal_selesai, :nama_tempat, :kota, :banner_url, 'DRAF',
-                    CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END
+                    :tanggal_mulai, :tanggal_selesai, :nama_tempat, :kota, :banner_url, 'DRAF'" . ($hasLocation ? ', ' . SpatialHelper::pointSql() : '') . "
                 ) RETURNING id
             ");
 
-            $stmt->execute([
+            $insertParams = [
                 'owner_id' => $this->ownerId,
                 'judul_event' => $judulEvent,
                 'deskripsi' => $deskripsi,
@@ -222,10 +222,13 @@ class OwnerController
                 'nama_tempat' => $namaTempat,
                 'kota' => $kota,
                 'banner_url' => $bannerUrl,
-                'has_location' => $coordinates !== null ? 1 : 0,
-                'latitude' => $coordinates['latitude'] ?? null,
-                'longitude' => $coordinates['longitude'] ?? null,
-            ]);
+            ];
+            if ($hasLocation) {
+                $insertParams['has_location'] = $coordinates !== null ? 1 : 0;
+                $insertParams['latitude'] = $coordinates['latitude'] ?? null;
+                $insertParams['longitude'] = $coordinates['longitude'] ?? null;
+            }
+            $stmt->execute($insertParams);
 
             $newId = $stmt->fetchColumn();
 
@@ -339,6 +342,10 @@ class OwnerController
                 return;
             }
 
+            $hasLocation = SpatialHelper::hasLocationColumn($this->db);
+            $locationSql = $hasLocation
+                ? 'location = CASE WHEN CAST(:location_changed AS integer) = 1 THEN ' . SpatialHelper::pointSql() . ' ELSE location END,'
+                : '';
             $stmt = $this->db->prepare("
                 UPDATE events SET
                     judul_event = COALESCE(:judul_event, judul_event),
@@ -350,13 +357,11 @@ class OwnerController
                     nama_tempat = COALESCE(:nama_tempat, nama_tempat),
                     kota = COALESCE(:kota, kota),
                     banner_url = COALESCE(:banner_url, banner_url),
-                    location = CASE WHEN CAST(:location_changed AS integer) = 1 THEN
-                        CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END
-                        ELSE location END,
+                    {$locationSql}
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND owner_id = :owner_id
             ");
-            $stmt->execute([
+            $updateParams = [
                 'judul_event' => $input['judul_event'] ?? $input['judulEvent'] ?? null,
                 'deskripsi' => $input['deskripsi'] ?? null,
                 'kategori' => $input['kategori'] ?? null,
@@ -366,13 +371,16 @@ class OwnerController
                 'nama_tempat' => $input['nama_tempat'] ?? $input['namaTempat'] ?? null,
                 'kota' => $input['kota'] ?? null,
                 'banner_url' => $input['banner_url'] ?? $input['bannerUrl'] ?? $input['posterUrl'] ?? null,
-                'location_changed' => $locationChanged ? 1 : 0,
-                'has_location' => $coordinates !== null ? 1 : 0,
-                'latitude' => $coordinates['latitude'] ?? null,
-                'longitude' => $coordinates['longitude'] ?? null,
                 'id' => $eventId,
                 'owner_id' => $this->ownerId
-            ]);
+            ];
+            if ($hasLocation) {
+                $updateParams['location_changed'] = $locationChanged ? 1 : 0;
+                $updateParams['has_location'] = $coordinates !== null ? 1 : 0;
+                $updateParams['latitude'] = $coordinates['latitude'] ?? null;
+                $updateParams['longitude'] = $coordinates['longitude'] ?? null;
+            }
+            $stmt->execute($updateParams);
             $changedFields = array_values(array_intersect(
                 ['judul_event', 'judulEvent', 'deskripsi', 'kategori', 'kuota', 'tanggal_mulai', 'tanggalMulai',
                  'tanggal_selesai', 'tanggalSelesai', 'nama_tempat', 'namaTempat', 'kota', 'banner_url', 'bannerUrl', 'posterUrl', 'latitude', 'longitude'],

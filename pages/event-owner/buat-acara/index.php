@@ -18,12 +18,15 @@ $val['kategori'] = 'Seminar';
 $val['kota'] = 'Malang';
 $locationLatitude = '';
 $locationLongitude = '';
+$hasLocation = SpatialHelper::hasLocationColumn($db);
 if ($event) {
+  if ($hasLocation) {
     $locationStmt = $db->prepare('SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM events WHERE id = :id AND owner_id = :owner');
     $locationStmt->execute(['id' => $event['id'], 'owner' => $owner['id']]);
     $savedLocation = $locationStmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $locationLatitude = isset($savedLocation['latitude']) ? (string) $savedLocation['latitude'] : '';
     $locationLongitude = isset($savedLocation['longitude']) ? (string) $savedLocation['longitude'] : '';
+  }
     foreach ($fields as $f) {
         $val[$f] = (string) ($event[$f] ?? '');
     }
@@ -92,16 +95,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'tempat' => $val['nama_tempat'],
                     'kota' => $val['kota'],
                     'penyelenggara' => $val['nama_penyelenggara'] !== '' ? mb_substr($val['nama_penyelenggara'], 0, 255) : null,
-                    'latitude' => $coordinates['latitude'] ?? null,
-                    'longitude' => $coordinates['longitude'] ?? null,
-                    'has_location' => $coordinates !== null ? 1 : 0,
                 ];
+                if ($hasLocation) {
+                    $params['latitude'] = $coordinates['latitude'] ?? null;
+                    $params['longitude'] = $coordinates['longitude'] ?? null;
+                    $params['has_location'] = $coordinates !== null ? 1 : 0;
+                }
                 try {
                     $db->beginTransaction();
                     if ($event) {
                         $sql = "UPDATE events SET judul_event = :judul, kategori = :kategori, deskripsi = :deskripsi,
-                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara,
-                                    location = CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END"
+                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara"
+                            . ($hasLocation ? ", location = " . SpatialHelper::pointSql() : "")
                             . ($posterPath ? ", banner_url = :banner" : "")
                             . ", updated_at = CURRENT_TIMESTAMP
                                 WHERE id = :id AND owner_id = :owner";
@@ -115,10 +120,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $stmt = $db->prepare("
                             INSERT INTO events (owner_id, judul_event, deskripsi, kategori, kuota, tanggal_mulai, tanggal_selesai,
-                                                nama_tempat, kota, nama_penyelenggara, banner_url, status_verifikasi, location)
-                            VALUES (:owner, :judul, :deskripsi, :kategori, 0, :mulai, :selesai, :tempat, :kota, :penyelenggara, :banner, 'DRAF',
-                                    CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END)
-                            RETURNING id");
+                                                nama_tempat, kota, nama_penyelenggara, banner_url, status_verifikasi" . ($hasLocation ? ', location' : '') . "
+                            ) VALUES (:owner, :judul, :deskripsi, :kategori, 0, :mulai, :selesai, :tempat, :kota, :penyelenggara, :banner, 'DRAF'"
+                            . ($hasLocation ? ', ' . SpatialHelper::pointSql() : '') . "
+                            ) RETURNING id");
                         $params['owner'] = $owner['id'];
                         $params['banner'] = $posterPath;
                         $stmt->execute($params);
@@ -138,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($db->inTransaction()) {
                         $db->rollBack();
                     }
-                    error_log('[TIXORA] buat-acara langkah 1: ' . $e->getMessage());
+                    error_log('[TIXORA] buat-acara langkah 1: SQLSTATE=' . (string) $e->getCode() . ' ' . $e->getMessage());
                     $topError = 'Draf gagal disimpan karena kesalahan server. Silakan coba lagi.';
                 }
             }
@@ -337,4 +342,4 @@ EventHelper::renderTop($db, $owner, 1, $event);
                         });
                     })();
                 </script>
-<?php EventHelper::renderBottom(); ?>
+<?php EventHelper::renderBottom(); ?>   

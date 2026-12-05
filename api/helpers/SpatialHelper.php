@@ -36,6 +36,36 @@ final class SpatialHelper
         return ['latitude' => $latValue, 'longitude' => $lngValue];
     }
 
+    /**
+     * Apakah kolom events.location (migrasi 020, butuh PostGIS) sudah ada di database ini?
+     * Hasil di-cache per request. Dipakai agar fitur lokasi bersifat opsional dan tidak
+     * membuat penyimpanan acara gagal ketika migrasi spasial belum dijalankan.
+     */
+    public static function hasLocationColumn(PDO $db): bool
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        try {
+            $stmt = $db->query("SELECT 1 FROM information_schema.columns
+                                WHERE table_schema = current_schema() AND table_name = 'events' AND column_name = 'location'");
+            $cache = (bool) $stmt->fetchColumn();
+        } catch (Throwable $e) {
+            $cache = false;
+        }
+        if (!$cache) {
+            error_log('[TIXORA] Kolom events.location belum ada. Jalankan: php bin/migrate.php (butuh ekstensi PostGIS).');
+        }
+        return $cache;
+    }
+
+    /** Ekspresi SQL titik lokasi dari parameter :has_location, :longitude, :latitude. */
+    public static function pointSql(): string
+    {
+        return 'CASE WHEN CAST(:has_location AS integer) = 1 THEN ST_SetSRID(ST_MakePoint(CAST(:longitude AS double precision), CAST(:latitude AS double precision)), 4326)::geography ELSE NULL END';
+    }
+
     public static function tileUrl(): string
     {
         $configured = trim((string) (getenv('TIXORA_MAP_TILE_URL') ?: ''));
