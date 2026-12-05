@@ -245,6 +245,14 @@ $tanggalHariIni = adm_tgl(date('Y-m-d'), true);
                         </div>
                     </div>
                 </div>
+
+                <div style="margin-top:24px">
+                    <?php
+                    $petaAdminCompact = true;
+                    require __DIR__ . '/_peta-admin.php';
+                    ?>
+                    <p style="margin:10px 2px 0;font-size:13px"><a href="<?= BASE_URL ?>/admin/sebaran-spasial" style="color:#4430c5;font-weight:700;text-decoration:none">Buka analisis sebaran lengkap &rarr;</a></p>
+                </div>
             </main>
         </div>
     </div>
