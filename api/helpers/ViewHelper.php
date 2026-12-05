@@ -197,7 +197,7 @@ class ViewHelper {
                         <?php if ($user): ?>
                             <form method="POST" action="<?= BASE_URL ?>/logout" class="nav-drawer-only nav-logout" style="margin:0">
                                 <?= self::csrfField() ?>
-                                <button type="submit" class="nav-logout" style="border:0;background:none;padding:0;font:inherit;cursor:pointer">Keluar</button>
+                                <button type="submit" class="nav-logout-btn">Keluar</button>
                             </form>
                             <div class="nav-drawer-only nav-drawer-user">
                                 <b><?= htmlspecialchars((string) ($user['nama'] ?? '')) ?></b>

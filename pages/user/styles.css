@@ -671,6 +671,65 @@ body {
   margin: 14px 0 18px;
 }
 
+/* Carousel tahapan alur persetujuan: tidak pernah melebihi lebar kartu */
+.status-carousel {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  margin: 14px 0 18px;
+}
+
+.status-carousel .status-row {
+  margin: 0;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.status-carousel .status-row::-webkit-scrollbar {
+  display: none;
+}
+
+.status-carousel .status-row .badge {
+  flex: none;
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+
+/* Bayangan putih samar di tepi: penanda masih ada status yang bisa digeser */
+.status-carousel::before,
+.status-carousel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 36px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.status-carousel::before {
+  left: 0;
+  background: linear-gradient(to left, rgba(241, 241, 247, 0), rgba(241, 241, 247, 0.95) 80%);
+}
+
+.status-carousel::after {
+  right: 0;
+  background: linear-gradient(to right, rgba(241, 241, 247, 0), rgba(241, 241, 247, 0.95) 80%);
+}
+
+.status-carousel.has-more-left::before,
+.status-carousel.has-more-right::after {
+  opacity: 1;
+}
+
 .event-row {
   margin-top: 8px;
   padding: 12px 14px;
@@ -3485,6 +3544,31 @@ img {
   }
   .navbar .nav-links a.nav-logout {
     color: #b91c1c !important;
+  }
+  /* Keluar di sidebar: sejajar & seukuran item menu lain (sama seperti panel Event Owner) */
+  .navbar .nav-links form.nav-logout {
+    margin: 0;
+    padding: 0;
+  }
+  .nav-logout-btn {
+    display: block;
+    width: 100%;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 700;
+    text-align: left;
+    color: #b91c1c;
+    cursor: pointer;
+  }
+  .nav-logout-btn:hover,
+  .nav-logout-btn:focus-visible {
+    background: #fef2f2;
+    outline: none;
   }
 
   .nav-drawer-only {

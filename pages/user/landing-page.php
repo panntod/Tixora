@@ -222,11 +222,13 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
                     </div>
                     <div class="approval-panel">
                         <div class="panel-label">ALUR PERSETUJUAN</div>
-                        <div class="status-row">
-                            <span class="badge badge-neutral"><span class="badge-dot"></span>Draf</span>
-                            <span class="badge badge-warning"><span class="badge-dot"></span>Menunggu tinjauan</span>
-                            <span class="badge badge-info"><span class="badge-dot"></span>Disetujui</span>
-                            <span class="badge badge-success"><span class="badge-dot"></span>Terbit</span>
+                        <div class="status-carousel">
+                            <div class="status-row" tabindex="0" role="group" aria-label="Tahapan alur persetujuan">
+                                <span class="badge badge-neutral"><span class="badge-dot"></span>Draf</span>
+                                <span class="badge badge-warning"><span class="badge-dot"></span>Menunggu tinjauan</span>
+                                <span class="badge badge-info"><span class="badge-dot"></span>Disetujui</span>
+                                <span class="badge badge-success"><span class="badge-dot"></span>Terbit</span>
+                            </div>
                         </div>
                         <div class="event-row">
                             <span>Seminar Nasional Teknologi Informasi</span>
@@ -268,6 +270,22 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
     </div>
     <script src="<?= BASE_URL ?>/assets/default-banner.js"></script>
     <script>
+        // Carousel "Alur persetujuan": tampilkan bayangan putih samar di sisi yang masih bisa digeser
+        (function () {
+            document.querySelectorAll('.status-carousel').forEach(function (box) {
+                var row = box.querySelector('.status-row');
+                if (!row) return;
+                function update() {
+                    var max = row.scrollWidth - row.clientWidth;
+                    box.classList.toggle('has-more-left', max > 2 && row.scrollLeft > 2);
+                    box.classList.toggle('has-more-right', max > 2 && row.scrollLeft < max - 2);
+                }
+                row.addEventListener('scroll', update, { passive: true });
+                window.addEventListener('resize', update);
+                update();
+            });
+        })();
+
         // Filter kategori pada kartu acara beranda
         (function () {
             var chips = document.querySelectorAll('#home-chips .chip');
