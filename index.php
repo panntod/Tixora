@@ -365,6 +365,9 @@ $routes = [
     'jelajah-acara' =>
         'user/jelajah-acara.php',
 
+    'peta-acara' =>
+        'user/peta-acara.php',
+
     // Event Details
     'detail-acara' =>
         'user/detail-acara.php',

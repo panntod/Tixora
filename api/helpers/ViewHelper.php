@@ -184,6 +184,7 @@ class ViewHelper {
                             <img class="logo-img" src="<?= BASE_URL ?>/assets/logo.png" alt="Logo TIXORA">
                         </div>
                         <a href="<?= BASE_URL ?>/jelajah-acara" class="<?= $active === 'jelajah' ? 'is-active' : '' ?>" style="color:<?= $active === 'jelajah' ? '#4B34DB' : '#4B5170' ?>;text-decoration:none">Jelajahi acara</a>
+                        <a href="<?= BASE_URL ?>/peta-acara" class="<?= $active === 'peta' ? 'is-active' : '' ?>" style="color:<?= $active === 'peta' ? '#4B34DB' : '#4B5170' ?>;text-decoration:none">Peta Acara</a>
                         <?php if ($user && $user['role'] === AuthHelper::ROLE_USER): ?>
                             <a href="<?= BASE_URL ?>/tiket-saya" class="<?= $active === 'tiket' ? 'is-active' : '' ?>" style="color:<?= $active === 'tiket' ? '#4B34DB' : '#4B5170' ?>;text-decoration:none">Tiket Saya</a>
                             <a href="<?= BASE_URL ?>/akun" class="nav-drawer-only <?= $active === 'akun' ? 'is-active' : '' ?>" style="text-decoration:none">Akun Saya</a>
