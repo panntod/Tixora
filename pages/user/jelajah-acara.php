@@ -107,39 +107,8 @@ $categories = ['Semua', 'Seminar', 'Workshop', 'Konferensi', 'Kompetisi'];
                     ?>
                     <a href="<?= $url ?>" class="chip <?= $isActive ? 'chip-active' : '' ?>"><?= $cat ?></a>
                 <?php endforeach; ?>
+                <a href="#peta-acara" class="chip" style="margin-left:auto">&#128205; Lihat di peta</a>
             </div>
-
-            <section class="card" style="margin:18px 0;padding:18px">
-                <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-                    <div>
-                        <h2 style="font-size:18px;margin:0 0 4px">Jelajahi event melalui peta</h2>
-                        <p class="spatial-map-note" style="margin:0">Marker hanya menampilkan event terbit yang telah memiliki koordinat.</p>
-                    </div>
-                    <div class="spatial-toolbar" style="margin:0">
-                        <label class="spatial-check"><input type="checkbox" data-spatial-heat-toggle> Heatmap</label>
-                        <label class="field" for="spatial-radius" style="font-size:13px">Radius pencarian
-                            <select id="spatial-radius" class="input" data-spatial-radius>
-                                <option value="1">1 km</option><option value="5" selected>5 km</option>
-                                <option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option>
-                            </select>
-                        </label>
-                        <button type="button" class="button primary-button" data-spatial-nearby-button>Cari event di sekitar saya</button>
-                        <button type="button" class="button secondary-button" data-spatial-select-origin>Pilih titik pada peta</button>
-                    </div>
-                </div>
-                <p class="spatial-status" data-spatial-nearby-status aria-live="polite"></p>
-                <div class="tixora-map tixora-map--explore" data-spatial-events-map
-                    data-base-url="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>"
-                    data-endpoint="<?= htmlspecialchars(BASE_URL . '/api/spatial/events', ENT_QUOTES) ?>"
-                    data-search="<?= htmlspecialchars($search, ENT_QUOTES) ?>"
-                    data-category="<?= htmlspecialchars($kategori, ENT_QUOTES) ?>"
-                    data-tile-url="<?= htmlspecialchars(SpatialHelper::tileUrl(), ENT_QUOTES) ?>"
-                    data-tile-attribution="<?= htmlspecialchars(SpatialHelper::tileAttribution(), ENT_QUOTES) ?>"
-                    aria-label="Peta eksplorasi event"></div>
-                <div class="spatial-legend"><span><i class="spatial-dot"></i>Lokasi event</span><span>Cluster angka menunjukkan beberapa event yang berdekatan</span></div>
-                <div class="spatial-nearby-results" data-spatial-nearby-results></div>
-                <p class="spatial-map-note">Lokasi perangkat hanya digunakan ketika Anda menekan tombol pencarian sekitar. Koordinat tidak disimpan ke akun atau database.</p>
-            </section>
 
             <!-- Event Cards Grid -->
             <div class="event-grid tx-style-4d14229815">
@@ -196,6 +165,17 @@ $categories = ['Semua', 'Seminar', 'Workshop', 'Konferensi', 'Kompetisi'];
                     <?php if ($page < $totalPages): ?><a class="button secondary-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'kategori'=>$kategori,'sortBy'=>$sortBy,'page'=>$page+1]))) ?>">Berikutnya</a><?php endif; ?>
                 </nav>
             <?php endif; ?>
+
+            <!-- Peta: sengaja di bawah kartu agar daftar acara tidak tertutup -->
+            <div style="margin-top:40px">
+                <?php
+                $petaSearch = $search;
+                $petaKategori = $kategori;
+                $petaJudul = 'Jelajahi acara melalui peta';
+                $petaHeat = true;
+                require PAGES_DIR . 'user/_peta-acara.php';
+                ?>
+            </div>
         </main>
 
         <footer class="footer">

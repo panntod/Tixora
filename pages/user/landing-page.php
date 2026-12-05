@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : __DIR__ . '/../../api/helpers/BannerHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../api/helpers/SpatialHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
 PaymentHelper::expireOverdue($db);
@@ -28,6 +29,8 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TIXORA — Platform Acara &amp; Tiket Digital</title>
     <link rel="stylesheet" href="<?= BASE_URL ?>/user/styles.css?v=<?= @filemtime(__DIR__ . '/styles.css') ?: time() ?>">
+    <meta name="csrf-token" content="<?= htmlspecialchars(AuthHelper::generateCsrfToken(), ENT_QUOTES) ?>">
+    <?php require PAGES_DIR . '_spatial-assets.php'; ?>
 </head>
 
 <body>
@@ -60,6 +63,7 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
                         <a href="<?= BASE_URL ?>/jelajah-acara?kategori=Workshop" class="chip">Workshop</a>
                         <a href="<?= BASE_URL ?>/jelajah-acara" class="chip">Gratis</a>
                         <a href="<?= BASE_URL ?>/jelajah-acara?sortBy=terdekat" class="chip">Akan Datang</a>
+                        <a href="#peta-beranda" class="chip">&#128205; Di peta</a>
                     </div>
                 </div>
 
@@ -159,6 +163,15 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
                 <div class="section-cta">
                     <a href="<?= BASE_URL ?>/jelajah-acara" class="see-all-btn">Lihat Semua</a>
                 </div>
+            </div>
+        </section>
+
+        <section class="section" id="peta-beranda" style="height:auto;padding:8px 0 48px">
+            <div class="container">
+                <?php
+                $petaJudul = 'Cari acara di sekitar Anda';
+                require PAGES_DIR . 'user/_peta-acara.php';
+                ?>
             </div>
         </section>
 

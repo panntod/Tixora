@@ -193,6 +193,7 @@ EO::open($db, $owner, $event, '', $subtitle, '', $editable ? 'Edit informasi aca
                     <div>
                         <label class="field-label">Titik lokasi event (opsional, WGS84)</label>
                         <p class="spatial-picker-help">Klik peta atau geser marker untuk memperbarui titik lokasi. Lokasi perangkat hanya titik awal—verifikasi posisi venue. Koordinat dapat dikosongkan bila belum tersedia.</p>
+                        <p class="spatial-picker-help"><b>Penting:</b> hanya acara yang memiliki titik lokasi yang muncul di peta pencarian peserta, sehingga lebih mudah ditemukan.</p>
                     </div>
                     <?php if ($editable): ?>
                     <div class="spatial-geocode">

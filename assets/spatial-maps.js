@@ -103,7 +103,17 @@
                 const geocodeQuery = picker.querySelector('[data-spatial-geocode-query]');
                 const geocodeResults = picker.querySelector('[data-spatial-geocode-results]');
                 if (geocodeButton && geocodeQuery && geocodeResults) {
+                    function venueGuess() {
+                        const form = picker.closest('form');
+                        const venue = form && form.querySelector('[name="nama_tempat"]');
+                        const city = form && form.querySelector('[name="kota"]');
+                        return [venue ? venue.value.trim() : '', city ? city.value.trim() : ''].filter(Boolean).join(', ');
+                    }
+                    geocodeQuery.addEventListener('focus', function () {
+                        if (!geocodeQuery.value.trim()) geocodeQuery.value = venueGuess();
+                    });
                     geocodeButton.addEventListener('click', async function () {
+                        if (!geocodeQuery.value.trim()) geocodeQuery.value = venueGuess();
                         const query = geocodeQuery.value.trim();
                         geocodeResults.replaceChildren();
                         if (query.length < 3 || query.length > 180) {
@@ -202,6 +212,78 @@
         return root;
     }
 
+    // Info acara muncul saat kursor diarahkan ke marker dan tetap terbuka sebentar setelah kursor
+    // pindah, sehingga tombol "Lihat detail" bisa diklik. Layar sentuh tidak punya hover:
+    // di sana kartu yang sama dibuka dengan ketukan.
+    function canHover() {
+        return !!(window.matchMedia && window.matchMedia('(hover: hover)').matches);
+    }
+
+    function infoCard(feature, baseUrl) {
+        const p = feature.properties || {};
+        const root = document.createElement('div');
+        root.className = 'spatial-card';
+        if (p.category) {
+            const badge = document.createElement('span');
+            badge.className = 'spatial-card-badge';
+            badge.textContent = p.category;
+            root.appendChild(badge);
+        }
+        const title = document.createElement('div');
+        title.className = 'spatial-card-title';
+        title.textContent = p.title || 'Event TIXORA';
+        root.appendChild(title);
+        const place = [p.venue, p.city].filter(Boolean).join(', ');
+        if (place) {
+            const meta = document.createElement('div');
+            meta.className = 'spatial-card-meta';
+            meta.textContent = place;
+            root.appendChild(meta);
+        }
+        if (p.distance_m !== undefined && p.distance_m !== null && Number.isFinite(Number(p.distance_m))) {
+            const distance = document.createElement('div');
+            distance.className = 'spatial-card-meta';
+            distance.textContent = 'Jarak ' + formatDistance(Number(p.distance_m));
+            root.appendChild(distance);
+        }
+        const link = document.createElement('a');
+        link.className = 'spatial-card-link';
+        link.href = baseUrl + '/detail-acara?id=' + encodeURIComponent(String(p.id || ''));
+        link.textContent = 'Lihat detail acara';
+        root.appendChild(link);
+        return root;
+    }
+
+    function bindEventInfo(marker, feature, baseUrl, map) {
+        const options = { closeButton: false, autoPan: false, offset: [0, -30], minWidth: 220, maxWidth: 280, className: 'spatial-hover-card' };
+        if (!canHover()) {
+            marker.bindPopup(infoCard(feature, baseUrl), Object.assign({}, options, { closeButton: true, autoPan: true, offset: [0, -24] }));
+            return marker;
+        }
+        const popup = L.popup(options).setContent(infoCard(feature, baseUrl));
+        let closeTimer = null;
+        const cancelClose = function () { clearTimeout(closeTimer); };
+        const scheduleClose = function () {
+            cancelClose();
+            closeTimer = setTimeout(function () { map.closePopup(popup); }, 400);
+        };
+        const open = function () {
+            cancelClose();
+            popup.setLatLng(marker.getLatLng());
+            map.openPopup(popup);
+        };
+        marker.on('mouseover', open);
+        marker.on('click', open);
+        marker.on('mouseout', scheduleClose);
+        popup.on('add', function () {
+            const el = popup.getElement();
+            if (!el) return;
+            el.addEventListener('mouseenter', cancelClose);
+            el.addEventListener('mouseleave', scheduleClose);
+        });
+        return marker;
+    }
+
     function formatDistance(meters) {
         if (!Number.isFinite(meters)) return '';
         return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1).replace('.', ',') + ' km';
@@ -230,7 +312,7 @@
         buckets.forEach(function (items) {
             if (items.length === 1) {
                 const item = items[0];
-                L.marker(item.latlng).bindPopup(safePopup(item.feature, baseUrl)).addTo(group);
+                bindEventInfo(L.marker(item.latlng, { keyboard: true }), item.feature, baseUrl, map).addTo(group);
                 return;
             }
             const lat = items.reduce((sum, item) => sum + item.latlng[0], 0) / items.length;
@@ -298,6 +380,8 @@
             const map = makeMap(el, DEFAULT_CENTER, 5);
             if (!map) return;
             const group = L.featureGroup().addTo(map);
+            const scope = el.closest('[data-spatial-explorer]') || document;
+            const countEl = scope.querySelector('[data-spatial-count]');
             const baseUrl = el.dataset.baseUrl || '';
             const endpoint = el.dataset.endpoint || (baseUrl + '/api/spatial/events');
             const search = el.dataset.search || '';
@@ -323,7 +407,7 @@
                     activeFeatures = pointFeatures(json.data);
                     clusterMarkers(map, group, activeFeatures, baseUrl);
                 } catch (e) {
-                    const status = document.querySelector('[data-spatial-events-status]');
+                    const status = scope.querySelector('[data-spatial-events-status]');
                     if (status) status.textContent = e.message || 'Peta belum dapat dimuat. Coba lagi setelah beberapa saat.';
                 }
             }
@@ -331,9 +415,31 @@
                 clearTimeout(loadHandle);
                 loadHandle = setTimeout(loadViewport, 180);
             });
-            loadViewport();
+            // Tampilan awal: zoom ke semua acara (sesuai filter) agar peserta langsung melihat marker,
+            // bukan peta seluruh Indonesia yang kosong.
+            async function fitToAllEvents() {
+                try {
+                    const response = await fetch(endpoint + '?' + new URLSearchParams({ search: search, category: category }).toString(), { credentials: 'same-origin' });
+                    const json = await response.json();
+                    if (!response.ok || !json.success) throw new Error(json.message || 'Gagal mengambil lokasi event.');
+                    const all = pointFeatures(json.data);
+                    if (countEl) {
+                        countEl.textContent = all.length
+                            ? all.length + ' acara dengan titik lokasi ditampilkan di peta.'
+                            : 'Belum ada acara dengan titik lokasi pada filter ini.';
+                    }
+                    if (all.length) {
+                        map.fitBounds(L.latLngBounds(all.map(function (f) {
+                            return [Number(f.geometry.coordinates[1]), Number(f.geometry.coordinates[0])];
+                        })).pad(0.2), { maxZoom: 13 });
+                    }
+                } catch (e) {
+                    if (countEl) countEl.textContent = e.message || 'Peta belum dapat dimuat. Coba lagi setelah beberapa saat.';
+                }
+            }
+            fitToAllEvents().then(loadViewport);
 
-            const heatToggle = document.querySelector('[data-spatial-heat-toggle]');
+            const heatToggle = scope.querySelector('[data-spatial-heat-toggle]');
             if (heatToggle) heatToggle.addEventListener('change', function () {
                 heatCanvas.style.display = heatToggle.checked ? 'block' : 'none';
                 if (heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
@@ -342,11 +448,11 @@
                 if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
             });
 
-            const nearbyButton = document.querySelector('[data-spatial-nearby-button]');
-            const selectOriginButton = document.querySelector('[data-spatial-select-origin]');
-            const radiusSelect = document.querySelector('[data-spatial-radius]');
-            const nearbyStatus = document.querySelector('[data-spatial-nearby-status]');
-            const nearbyResults = document.querySelector('[data-spatial-nearby-results]');
+            const nearbyButton = scope.querySelector('[data-spatial-nearby-button]');
+            const selectOriginButton = scope.querySelector('[data-spatial-select-origin]');
+            const radiusSelect = scope.querySelector('[data-spatial-radius]');
+            const nearbyStatus = scope.querySelector('[data-spatial-nearby-status]');
+            const nearbyResults = scope.querySelector('[data-spatial-nearby-results]');
             let selectingOrigin = false;
 
             async function searchAround(latitude, longitude, sourceLabel) {
@@ -486,7 +592,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         if (!window.L) {
             document.querySelectorAll('[data-spatial-map], [data-spatial-events-map], [data-spatial-picker]').forEach(function (el) {
-                const status = el.querySelector('[data-spatial-status]') || document.querySelector('[data-spatial-events-status]');
+                const status = el.querySelector('[data-spatial-status]') || scope.querySelector('[data-spatial-events-status]');
                 if (status) status.textContent = 'Library peta tidak berhasil dimuat. Periksa koneksi jaringan/CDN.';
             });
             return;

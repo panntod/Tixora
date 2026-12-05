@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../../api/helpers/EventHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventWorkflowHelper.php' : __DIR__ . '/../../../api/helpers/EventWorkflowHelper.php';
+require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -12,6 +13,12 @@ EventHelper::ensureSchema($db);
 $eventId = (string) $event['id'];
 
 $review = EventHelper::review($db, $event);
+$missingLocation = false;
+if (SpatialHelper::hasLocationColumn($db)) {
+    $locCheck = $db->prepare('SELECT location IS NULL FROM events WHERE id = :id AND owner_id = :owner');
+    $locCheck->execute(['id' => $eventId, 'owner' => $owner['id']]);
+    $missingLocation = (bool) $locCheck->fetchColumn();
+}
 $topError = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'ajukan') {
@@ -65,6 +72,10 @@ EventHelper::renderTop($db, $owner, 4, $event);
                     <div class="stack gap-24" style="width:880px">
                         <div class="alert alert-info">Setelah diajukan, acara berstatus <b>Menunggu tinjauan</b> dan tidak
                             dapat diedit sampai admin memberi keputusan.</div>
+
+                        <?php if ($missingLocation): ?>
+                            <div class="alert alert-info">Acara ini belum punya titik lokasi, jadi <b>tidak akan muncul di peta pencarian peserta</b>. Tambahkan di langkah 1 (Informasi acara) agar lebih mudah ditemukan.</div>
+                        <?php endif; ?>
 
                         <div class="card">
                             <div class="row-between" style="margin-bottom:12px">

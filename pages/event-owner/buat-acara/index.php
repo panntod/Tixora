@@ -264,6 +264,7 @@ EventHelper::renderTop($db, $owner, 1, $event);
                                 <div>
                                     <label class="field-label">Titik lokasi event (opsional, WGS84)</label>
                                     <p class="spatial-picker-help">Klik peta untuk memilih titik yang tepat, atau geser marker ke lokasi gedung/venue. Lokasi perangkat hanya titik awal—pastikan marker benar-benar berada di venue. Anda juga dapat memasukkan koordinat secara manual.</p>
+                                    <p class="spatial-picker-help"><b>Penting:</b> hanya acara yang memiliki titik lokasi yang muncul di peta pencarian peserta, sehingga lebih mudah ditemukan.</p>
                                 </div>
                                 <div class="spatial-geocode">
                                     <label class="field-label">Cari alamat atau nama venue (opsional)</label>
