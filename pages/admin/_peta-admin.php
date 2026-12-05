@@ -55,12 +55,14 @@ SQL
                 'lat' => $lat, 'lng' => $lng,
             ];
         }
-        $petaNoLocTotal = (int) $db->query('SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND location IS NULL')->fetchColumn();
+        // Hanya pengajuan yang belum diputuskan admin (belum disetujui/terbit), agar mudah dibatalkan/ditolak.
+        $petaNoLocTotal = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND location IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
         $petaNoLoc = $db->query(<<<'SQL'
             SELECT e.id::text AS id, e.judul_event AS title, e.kota AS city, e.status_verifikasi AS status,
                    COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS organizer
             FROM events e JOIN users u ON u.id = e.owner_id
             WHERE e.deleted_at IS NULL AND e.location IS NULL
+              AND e.status_verifikasi = 'MENUNGGU_TINJAUAN'
             ORDER BY e.created_at DESC LIMIT 50
 SQL
         )->fetchAll(PDO::FETCH_ASSOC);
@@ -105,13 +107,15 @@ if ($petaJson === false) {
 
         <?php if ($petaNoLocTotal > 0): ?>
             <details class="admin-noloc">
-                <summary><?= number_format($petaNoLocTotal, 0, ',', '.') ?> acara belum memiliki titik lokasi (tidak tampil di peta)</summary>
+                <summary><?= number_format($petaNoLocTotal, 0, ',', '.') ?> pengajuan acara belum memiliki titik lokasi (tidak tampil di peta)</summary>
+                <p class="admin-noloc-hint">Hanya acara yang masih dalam pengajuan. Buka tinjauan untuk menolak/membatalkan pengajuan.</p>
                 <ul>
                     <?php foreach ($petaNoLoc as $n): ?>
                         <li>
                             <a href="<?= BASE_URL ?>/admin/tinjauan-acara?id=<?= urlencode((string) $n['id']) ?>"><?= adm_h($n['title']) ?></a>
                             <span class="badge badge-sm <?= adm_status_badge($n['status']) ?>"><?= adm_h(adm_status_label($n['status'])) ?></span>
                             <span class="admin-noloc-meta"><?= adm_h($n['organizer']) ?><?= $n['city'] !== '' ? ' · ' . adm_h($n['city']) : '' ?></span>
+                            <a class="admin-noloc-action" href="<?= BASE_URL ?>/admin/tinjauan-acara?id=<?= urlencode((string) $n['id']) ?>">Tinjau &amp; tolak</a>
                         </li>
                     <?php endforeach; ?>
                 </ul>

@@ -11,7 +11,7 @@ $activePage = 'spatial';
 $menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $hasLocation = SpatialHelper::hasLocationColumn($db);
-$summary = !$hasLocation ? [] : $db->query(<<<'SQL'
+$summary = !$hasLocation ? [] : ($db->query(<<<'SQL'
     SELECT COUNT(*) AS total_non_deleted,
            COUNT(*) FILTER (WHERE location IS NOT NULL) AS with_location,
            COUNT(*) FILTER (WHERE location IS NULL) AS without_location,
@@ -19,7 +19,7 @@ $summary = !$hasLocation ? [] : $db->query(<<<'SQL'
     FROM events
     WHERE deleted_at IS NULL
 SQL
-)->fetch(PDO::FETCH_ASSOC) ?: [];
+)->fetch(PDO::FETCH_ASSOC) ?: []);
 
 $cityRows = !$hasLocation ? [] : $db->query(<<<'SQL'
     SELECT BTRIM(kota) AS city, COUNT(*) AS total,
