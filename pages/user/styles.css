@@ -539,6 +539,70 @@ body {
   color: #4b5170;
 }
 
+/* Info kartu acara: penyelenggara, lokasi, tanggal (ikon + teks satu baris) */
+.ec-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.ec-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: #4b5170;
+}
+.ec-icon { flex: none; width: 18px; height: 18px; color: #4b34db; }
+.ec-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f1f0ff;
+  color: #4b34db;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 700;
+}
+.ec-eo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Teks yang melebihi lebar kartu bergeser dari kanan ke kiri (diaktifkan oleh event-marquee.js) */
+.ec-marquee {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ec-track { display: inline-flex; width: max-content; max-width: none; }
+.ec-track:not(.is-scrolling) { display: block; width: 100%; }
+.ec-track:not(.is-scrolling) .ec-item { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ec-item { display: inline-block; white-space: nowrap; }
+.ec-clone { margin-left: 32px; }
+.ec-track.is-scrolling { animation: ec-slide var(--ec-dur, 8s) linear infinite; }
+.ec-row:hover .ec-track.is-scrolling { animation-play-state: paused; }
+@keyframes ec-slide {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-1 * var(--ec-dist, 100%))); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-track.is-scrolling { animation: none; }
+}
+.event-card-closed .ec-row { color: #6b7090; }
+.event-card-closed .ec-icon { color: #8a8fa8; }
+.event-card-closed .ec-avatar { background: #ececf3; color: #6b7090; }
+
 .event-card-footer {
   margin-top: auto;
   padding-top: 12px;

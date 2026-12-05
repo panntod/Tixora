@@ -83,6 +83,52 @@ class ViewHelper {
         return $target;
     }
 
+    /**
+     * Blok info kartu acara: nama penyelenggara, lokasi, dan tanggal + jam (seperti kartu Goers).
+     * Teks lokasi/tanggal yang lebih panjang dari kartu bergeser otomatis (lihat assets/event-marquee.js).
+     */
+    public static function renderEventCardMeta(array $ev): void {
+        $bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $fmt = static function (?string $raw) use ($bulan): string {
+            $t = $raw ? strtotime($raw) : false;
+            return $t ? date('d', $t) . ' ' . $bulan[(int) date('n', $t) - 1] . ' ' . date('Y', $t) : '';
+        };
+        $mulai = $fmt($ev['tanggal_mulai'] ?? null);
+        $selesai = $fmt($ev['tanggal_selesai'] ?? null);
+        $jamTs = !empty($ev['tanggal_mulai']) ? strtotime((string) $ev['tanggal_mulai']) : false;
+        $tanggal = $mulai . (($selesai !== '' && $selesai !== $mulai) ? ' - ' . $selesai : '');
+        if ($jamTs) {
+            $tanggal .= ' • ' . date('H.i', $jamTs) . ' WIB';
+        }
+
+        $tempat = trim((string) ($ev['nama_tempat'] ?? ''));
+        $kota = trim((string) ($ev['kota'] ?? ''));
+        $lokasi = $tempat;
+        if ($kota !== '' && ($tempat === '' || mb_stripos($tempat, $kota) === false)) {
+            $lokasi = $tempat === '' ? $kota : $tempat . ', ' . $kota;
+        }
+
+        $eo = trim((string) ($ev['owner_nama'] ?? ''));
+        $initial = $eo !== '' ? mb_strtoupper(mb_substr($eo, 0, 1)) : 'E';
+        $h = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES);
+        $marquee = static fn (string $text): string =>
+            '<span class="ec-marquee"><span class="ec-track"><span class="ec-item">' . htmlspecialchars($text, ENT_QUOTES) . '</span></span></span>';
+        $pin = '<svg class="ec-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+        $cal = '<svg class="ec-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>';
+
+        echo '<div class="ec-meta">';
+        if ($eo !== '') {
+            echo '<div class="ec-row"><span class="ec-avatar" aria-hidden="true">' . $h($initial) . '</span><span class="ec-eo">' . $h($eo) . '</span></div>';
+        }
+        if ($lokasi !== '') {
+            echo '<div class="ec-row" title="' . $h($lokasi) . '">' . $pin . $marquee($lokasi) . '</div>';
+        }
+        if ($tanggal !== '') {
+            echo '<div class="ec-row" title="' . $h($tanggal) . '">' . $cal . $marquee($tanggal) . '</div>';
+        }
+        echo '</div>';
+    }
+
     /** Acara dianggap ditutup bila waktu selesainya sudah lewat (sama dengan aturan di halaman detail & pendaftaran). */
     public static function isEventClosed(array $ev): bool {
         return !empty($ev['tanggal_selesai']) && strtotime((string) $ev['tanggal_selesai']) <= time();

@@ -119,30 +119,34 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
                             $sisaKuota = max(0, (int) $ev['kuota'] - (int) $ev['total_pendaftar']);
                             $dateStr = date('d M Y', strtotime($ev['tanggal_mulai']));
                             $ditutup = ViewHelper::isEventClosed($ev);
+                            $penuh = !$ditutup && $sisaKuota <= 0;   // kuota habis: kartu abu-abu, pendaftaran ditutup
+                            $nonaktif = $ditutup || $penuh;
                             ?>
-                            <article class="event-card tx-style-30e741d98e<?= $ditutup ? ' event-card-closed' : '' ?>" data-kategori="<?= htmlspecialchars((string) $ev['kategori']) ?>">
+                            <article class="event-card tx-style-30e741d98e<?= $nonaktif ? ' event-card-closed' : '' ?>" data-kategori="<?= htmlspecialchars((string) $ev['kategori']) ?>">
                                 <?= BannerHelper::render($ev, 'card') ?>
                                 <div class="event-card-body">
                                     <?php if ($ditutup): ?>
                                         <span class="badge badge-neutral"><span class="badge-dot"></span>Sudah ditutup</span>
+                                    <?php elseif ($penuh): ?>
+                                        <span class="badge badge-neutral"><span class="badge-dot"></span>Kuota penuh</span>
                                     <?php else: ?>
                                         <span class="badge badge-purple"><span class="badge-dot"></span>Akan datang</span>
                                     <?php endif; ?>
                                     <h3 class="event-card-title"><?= htmlspecialchars($ev['judul_event']) ?></h3>
-                                    <p class="event-card-meta"><?= $dateStr ?> · <?= htmlspecialchars($ev['nama_tempat']) ?></p>
+                                    <?php ViewHelper::renderEventCardMeta($ev); ?>
                                     <div class="event-card-footer tx-style-34c37090dc">
                                         <?php if ((float) $ev['harga_mulai'] > 0): ?>
                                             <b class="event-card-price">Mulai <?= PaymentHelper::rupiah($ev['harga_mulai']) ?></b>
                                         <?php else: ?>
                                             <b class="event-card-price price-free">Gratis</b>
                                         <?php endif; ?>
-                                        <?php if (!$ditutup): ?>
-                                            <span class="event-card-left">Sisa <?= $sisaKuota ?> kursi</span>
-                                        <?php endif; ?>
                                     </div>
                                     <?php if ($ditutup): ?>
                                         <span class="button disabled-button closed-button" aria-disabled="true"
                                             style="width:100%;margin-top:12px;text-align:center;cursor:not-allowed">Pendaftaran Ditutup</span>
+                                    <?php elseif ($penuh): ?>
+                                        <span class="button disabled-button closed-button" aria-disabled="true"
+                                            style="width:100%;margin-top:12px;text-align:center;cursor:not-allowed">Pendaftaran Penuh</span>
                                     <?php else: ?>
                                         <a href="<?= BASE_URL ?>/detail-acara?id=<?= $ev['id'] ?>" class="button primary-button"
                                             style="width:100%;margin-top:12px;text-align:center">Lihat Detail &amp; Tiket</a>
@@ -269,6 +273,7 @@ $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 da
         </footer>
     </div>
     <script src="<?= BASE_URL ?>/assets/default-banner.js"></script>
+    <script src="<?= BASE_URL ?>/assets/event-marquee.js?v=<?= @filemtime(__DIR__ . '/../../assets/event-marquee.js') ?: time() ?>"></script>
     <script>
         // Carousel "Alur persetujuan": tampilkan bayangan putih samar di sisi yang masih bisa digeser
         (function () {
