@@ -212,7 +212,6 @@ EO::open($db, $owner, $event, '', $subtitle, '', $editable ? 'Edit informasi aca
                         <div><label class="field-label" for="event-longitude">Longitude</label><input class="input" type="number" id="event-longitude" name="longitude" step="any" min="-180" max="180" value="<?= EO::e($locationLongitude) ?>" <?= $editable ? '' : 'disabled' ?>></div>
                     </div>
                     <?php if ($editable): ?><div class="spatial-coordinate-actions"><button type="button" class="button secondary-button" data-spatial-locate>Gunakan lokasi perangkat (opsional)</button><button type="button" class="button secondary-button" data-spatial-clear>Hapus titik</button></div><?php endif; ?>
-                    <p class="spatial-status" data-spatial-status aria-live="polite"></p>
                 </div>
             </div>
         </div>

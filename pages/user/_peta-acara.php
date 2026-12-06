@@ -14,7 +14,7 @@ $petaHeat = (bool) ($petaHeat ?? false);
     <div class="spatial-explorer-head">
         <div class="spatial-explorer-intro">
             <h2 class="spatial-explorer-title"><?= htmlspecialchars($petaJudul, ENT_QUOTES) ?></h2>
-            <p class="spatial-explorer-desc">Temukan acara yang paling dekat dengan Anda. Arahkan kursor ke penanda untuk melihat info singkat, lalu klik untuk membuka detail acara.</p>
+            <p class="spatial-explorer-desc">Temukan acara yang paling dekat dengan Anda.</p>
         </div>
         <div class="spatial-toolbar">
             <?php if ($petaHeat): ?>
@@ -22,12 +22,17 @@ $petaHeat = (bool) ($petaHeat ?? false);
             <?php endif; ?>
             <label class="field" style="font-size:13px">Radius
                 <select class="input" data-spatial-radius>
-                    <option value="1">1 km</option><option value="5" selected>5 km</option>
-                    <option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option>
+                    <option value="1">1 km</option>
+                    <option value="5" selected>5 km</option>
+                    <option value="10">10 km</option>
+                    <option value="25">25 km</option>
+                    <option value="50">50 km</option>
                 </select>
             </label>
-            <button type="button" class="button primary-button" data-spatial-nearby-button>Cari acara di sekitar saya</button>
-            <button type="button" class="button secondary-button" data-spatial-select-origin>Pilih titik di peta</button>
+            <button type="button" class="button primary-button" data-spatial-nearby-button>Cari acara di sekitar
+                saya</button>
+            <button type="button" class="button secondary-button" data-spatial-select-origin>Pilih titik di
+                peta</button>
         </div>
     </div>
     <p class="spatial-status" data-spatial-count aria-live="polite"></p>
@@ -40,7 +45,8 @@ $petaHeat = (bool) ($petaHeat ?? false);
         data-tile-url="<?= htmlspecialchars(SpatialHelper::tileUrl(), ENT_QUOTES) ?>"
         data-tile-attribution="<?= htmlspecialchars(SpatialHelper::tileAttribution(), ENT_QUOTES) ?>"
         aria-label="Peta lokasi acara"></div>
-    <div class="spatial-legend"><span><i class="spatial-dot"></i>Lokasi acara</span><span>Angka pada lingkaran = beberapa acara berdekatan, klik untuk memperbesar</span></div>
+    <div class="spatial-legend"><span><i class="spatial-dot"></i>Lokasi acara</span><span>Angka pada lingkaran =
+            beberapa acara berdekatan</span></div>
     <div class="spatial-nearby-results" data-spatial-nearby-results></div>
-    <p class="spatial-map-note">Lokasi perangkat hanya dipakai saat Anda menekan tombol pencarian sekitar. Koordinat tidak disimpan ke akun maupun database.</p>
+    <p class="spatial-map-note">Lokasi perangkat hanya dipakai saat Anda menekan tombol pencarian sekitar.</p>
 </section>
