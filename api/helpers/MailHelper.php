@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/EnvHelper.php';
+
 /**
  * Pengiriman email transaksional TIXORA melalui Brevo API + rate limiting.
  * Credential hanya dibaca di server dari environment variable.
@@ -8,45 +10,10 @@ declare(strict_types=1);
 class MailHelper
 {
     private static string $lastError = '';
-    /** @var array<string,string>|null */
-    private static ?array $dotenv = null;
 
     public static function env(string $key, string $default = ''): string
     {
-        $value = getenv($key);
-        if ($value === false || $value === '') {
-            $value = $_ENV[$key] ?? $_SERVER[$key] ?? '';
-        }
-        $value = is_string($value) ? trim($value) : '';
-        if ($value === '') {
-            $value = self::dotenv()[$key] ?? '';
-        }
-        return $value === '' ? $default : $value;
-    }
-
-    /** @return array<string,string> */
-    private static function dotenv(): array
-    {
-        if (self::$dotenv !== null) {
-            return self::$dotenv;
-        }
-        self::$dotenv = [];
-        $file = dirname(__DIR__, 2) . '/.env';
-        if (is_readable($file)) {
-            foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-                $line = trim($line);
-                if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) {
-                    continue;
-                }
-                [$key, $value] = explode('=', $line, 2);
-                $value = trim($value);
-                if (strlen($value) >= 2 && ($value[0] === '"' || $value[0] === "'") && substr($value, -1) === $value[0]) {
-                    $value = substr($value, 1, -1);
-                }
-                self::$dotenv[trim($key)] = $value;
-            }
-        }
-        return self::$dotenv;
+        return EnvHelper::get($key, $default);
     }
 
     public static function isConfigured(): bool

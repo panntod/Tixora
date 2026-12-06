@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../helpers/EnvHelper.php';
+EnvHelper::load();
+
 // Keep PHP date()/DateTime behavior aligned with PostgreSQL session timezone.
 $appTimezone = getenv('APP_TIMEZONE') ?: 'Asia/Jakarta';
 try {
@@ -37,7 +40,7 @@ class Database {
         }
 
         $databaseUrl = getenv('DATABASE_URL');
-        $sslMode = getenv('DB_SSLMODE') ?: ($local['sslmode'] ?? null);
+        $sslMode = getenv('DB_SSLMODE') ?: null;
 
         if (!empty($databaseUrl)) {
             $parts = parse_url($databaseUrl);
@@ -53,6 +56,7 @@ class Database {
                 }
             }
         } else {
+            $sslMode  = $sslMode ?: ($local['sslmode'] ?? null);
             $host     = getenv('DB_HOST')     ?: ($local['host']     ?? '127.0.0.1');
             $port     = getenv('DB_PORT')     ?: ($local['port']     ?? '5432');
             $dbName   = getenv('DB_DATABASE') ?: ($local['database'] ?? 'db_tixora');

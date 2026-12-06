@@ -39,6 +39,9 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 */
 
+require_once __DIR__ . '/api/helpers/EnvHelper.php';
+EnvHelper::load();
+
 // Zona waktu aplikasi (WIB), tidak bergantung pada pengaturan php.ini server hosting.
 date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Asia/Jakarta');
 

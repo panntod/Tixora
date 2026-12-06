@@ -1,6 +1,6 @@
 # Konfigurasi environment
 
-Jangan menyimpan nilai credential production di repository. `.env.example` hanya contoh dan harus disalin ke `.env` lokal yang tidak di-commit untuk Docker Compose. PHP native/CLI tidak membaca `.env` otomatis: gunakan environment shell atau `api/config/database.local.php` lokal.
+Jangan menyimpan nilai credential production di repository. `.env.example` hanya contoh dan harus disalin ke `.env` lokal yang tidak di-commit. Untuk PHP native/CLI, `EnvHelper` otomatis memuat `.env` jika ada (tanpa menimpa environment shell/container yang sudah disetel), dan `Database.php` tetap mendukung fallback `api/config/database.local.php`.
 
 | Variable | Wajib | Default / contoh | Fungsi |
 |---|---|---|---|
