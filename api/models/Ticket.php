@@ -39,18 +39,18 @@ class Ticket {
         $stmt = $this->db->prepare("
             UPDATE tickets
             SET status_kehadiran = TRUE, status_tiket = 'SUDAH_PAKAI', updated_at = NOW()
-            WHERE id = :id AND status_tiket = 'AKTIF' AND status_kehadiran = FALSE
+            WHERE id = :id AND status_tiket = 'AKTIF' AND status_kehadiran = FALSE AND deleted_at IS NULL
         ");
         $stmt->execute([':id' => $ticketId]);
         return $stmt->rowCount() === 1;
     }
 
     /**
-     * Waktu check-in tiket (kolom updated_at diperbarui saat markAsPresent()).
+     * Waktu check-in dari audit; updated_at hanya fallback tiket lama tanpa log.
      * Dibaca dari database agar zona waktunya sama dengan data lain di sistem.
      */
     public function getCheckInTime(string $ticketId): ?string {
-        $stmt = $this->db->prepare("SELECT updated_at FROM tickets WHERE id = :id");
+        $stmt = $this->db->prepare("SELECT COALESCE(l.checked_in_at, t.updated_at) FROM tickets t LEFT JOIN ticket_checkin_logs l ON l.ticket_id = t.id WHERE t.id = :id");
         $stmt->execute([':id' => $ticketId]);
         $value = $stmt->fetchColumn();
         return $value === false || $value === null ? null : (string)$value;

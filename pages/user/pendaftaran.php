@@ -128,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtLock = $db->prepare("
                 SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
                        CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
-                FROM events WHERE id = :id FOR UPDATE
+                FROM events WHERE id = :id AND deleted_at IS NULL FOR UPDATE
             ");
             $stmtLock->execute(['id' => $eventId]);
             $lockedEvent = $stmtLock->fetch();
@@ -170,6 +170,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $ticketCatId = null;
                 $penjualanError = null;
 
+                $hasCategories = $db->prepare('SELECT EXISTS (SELECT 1 FROM ticket_categories WHERE event_id = :id)');
+                $hasCategories->execute(['id' => $eventId]);
+                if (!$selectedCategory && $hasCategories->fetchColumn()) {
+                    throw new DomainException('Pilih kategori tiket terlebih dahulu. Muat ulang halaman.');
+                }
                 if ($selectedCategory) {
                     $stmtCat = $db->prepare("SELECT id, nama_kategori, kuota, harga, mulai_dijual, berakhir_dijual FROM ticket_categories WHERE id = :id AND event_id = :event_id FOR UPDATE");
                     $stmtCat->execute(['id' => $categoryId, 'event_id' => $eventId]);
@@ -242,15 +247,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($hargaFinal > 0) {
                         $orderId = PaymentHelper::generateOrderId();
                         $db->prepare("
-                            INSERT INTO payments (ticket_id, user_id, order_id, jumlah, status, batas_waktu)
-                            VALUES (:ticket_id, :user_id, :order_id, :jumlah, 'MENUNGGU',
-                                    CURRENT_TIMESTAMP + make_interval(hours => :jam))
+                            INSERT INTO payments (ticket_id, user_id, order_id, jumlah, status, batas_waktu,
+                                                  snapshot_nama, snapshot_email, snapshot_kategori, snapshot_harga)
+                            SELECT :ticket_id, u.id, :order_id, :jumlah, 'MENUNGGU',
+                                   CURRENT_TIMESTAMP + make_interval(hours => :jam),
+                                   u.nama, u.email, :snapshot_kategori, :snapshot_harga
+                            FROM users u WHERE u.id = :user_id
                         ")->execute([
                                     'ticket_id' => $newTicketId,
                                     'user_id' => $currentUser['id'],
                                     'order_id' => $orderId,
                                     'jumlah' => $hargaFinal,
                                     'jam' => PaymentHelper::PAYMENT_WINDOW_HOURS,
+                                    'snapshot_kategori' => $jenisTiket,
+                                    'snapshot_harga' => $hargaFinal,
                                 ]);
                     }
 
@@ -277,14 +287,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($e->getCode() === '23505' && str_contains($constraint, 'uq_tickets_one_per_user_event')) {
                 $errorMessage = 'Anda sudah terdaftar dalam event ini.';
             } else {
-                error_log('[TIXORA] Pendaftaran gagal: ' . $e->getMessage());
+                error_log('[TIXORA] Pendaftaran gagal: ' . ' SQLSTATE=' . $e->getCode());
                 $errorMessage = 'Pendaftaran gagal diproses. Silakan coba lagi beberapa saat lagi.';
             }
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            error_log('[TIXORA] Pendaftaran gagal: ' . $e->getMessage());
+            error_log('[TIXORA] Pendaftaran gagal: ' . ' SQLSTATE=' . $e->getCode());
             $errorMessage = 'Pendaftaran gagal diproses. Silakan coba lagi beberapa saat lagi.';
         }
     }

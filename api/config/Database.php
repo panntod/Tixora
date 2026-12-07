@@ -67,12 +67,22 @@ class Database {
             }
         }
 
-        // Neon PostgreSQL selalu mewajibkan koneksi terenkripsi (SSL)
-        if (empty($sslMode) && str_contains($host, 'neon.tech')) {
+        // Neon harus memakai TLS; jangan izinkan downgrade lewat DB_SSLMODE.
+        $isNeon = str_ends_with(strtolower(rtrim($host, '.')), '.neon.tech');
+        if (empty($sslMode) && $isNeon) {
             $sslMode = 'require';
         }
 
         try {
+            if ($sslMode !== null && !in_array($sslMode, ['disable','allow','prefer','require','verify-ca','verify-full'], true)) {
+                throw new PDOException('Mode SSL database tidak valid.');
+            }
+            if ($isNeon && !in_array($sslMode, ['require','verify-ca','verify-full'], true)) {
+                throw new PDOException('Koneksi Neon harus menggunakan TLS.');
+            }
+            if (str_contains($host, ';') || str_contains($dbName, ';') || !ctype_digit($port)) {
+                throw new PDOException('Konfigurasi koneksi database tidak valid.');
+            }
             $dsn = "pgsql:host={$host};port={$port};dbname={$dbName}";
             if (!empty($sslMode)) {
                 $dsn .= ";sslmode={$sslMode}";

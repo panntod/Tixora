@@ -17,34 +17,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'cance
     if (!ViewHelper::checkCsrf()) {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } else {
-        $stmt = $db->prepare("
-            SELECT t.id, t.status_tiket, t.status_kehadiran, e.tanggal_mulai,
-                   (SELECT p.order_id FROM payments p
-                    WHERE p.ticket_id = t.id AND p.status = 'MENUNGGU'
-                    ORDER BY p.created_at DESC LIMIT 1) AS order_menunggu
-            FROM tickets t
-            JOIN events e ON e.id = t.event_id
-            WHERE t.id = :id AND t.user_id = :uid
-        ");
-        $stmt->execute(['id' => $_POST['ticket_id'] ?? '', 'uid' => $currentUser['id']]);
-        $tk = $stmt->fetch();
-
-        if (!$tk) {
-            $errorMsg = 'Tiket tidak ditemukan.';
-        } elseif ($tk['status_tiket'] === 'BATAL' || $tk['status_kehadiran'] || $tk['tanggal_mulai'] < date('Y-m-d H:i:s')) {
-            $errorMsg = 'Tiket ini tidak dapat dibatalkan.';
-        } else {
-            if ($tk['status_tiket'] === 'MENUNGGU_PEMBAYARAN' && !empty($tk['order_menunggu'])) {
-                // Belum dibayar: pakai fungsi yang sudah ada (batalkan pesanan + lepas kursi)
-                PaymentHelper::cancelOrder($db, $tk['order_menunggu'], $currentUser['id']);
-            } else {
-                $db->prepare("
-                    UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
-                    WHERE id = :id AND user_id = :uid AND status_tiket IN ('AKTIF','MENUNGGU_PEMBAYARAN')
-                ")->execute(['id' => $tk['id'], 'uid' => $currentUser['id']]);
+        try {
+            $db->beginTransaction();
+            // Urutan kunci: event -> payment -> ticket (sama dengan pembatalan acara).
+            $eventLock = $db->prepare("SELECT e.id, CASE WHEN e.tanggal_mulai > LOCALTIMESTAMP THEN 1 ELSE 0 END AS boleh_batal
+                FROM events e JOIN tickets t ON t.event_id=e.id
+                WHERE t.id=:id AND t.user_id=:uid FOR UPDATE OF e");
+            $params = ['id' => $_POST['ticket_id'] ?? '', 'uid' => $currentUser['id']];
+            $eventLock->execute($params);
+            $ev = $eventLock->fetch();
+            if (!$ev) { throw new DomainException('Tiket tidak ditemukan.'); }
+            if ((int) $ev['boleh_batal'] !== 1) { throw new DomainException('Tiket ini tidak dapat dibatalkan.'); }
+            $pay = $db->prepare('SELECT id,status,CASE WHEN batas_waktu < LOCALTIMESTAMP THEN 1 ELSE 0 END AS lewat FROM payments WHERE ticket_id=:id FOR UPDATE');
+            $pay->execute(['id' => $params['id']]);
+            $payment = $pay->fetch();
+            $ticket = $db->prepare('SELECT status_tiket,status_kehadiran FROM tickets WHERE id=:id AND user_id=:uid FOR UPDATE');
+            $ticket->execute($params);
+            $tk = $ticket->fetch();
+            if (!$tk || !in_array($tk['status_tiket'], ['AKTIF','MENUNGGU_PEMBAYARAN'], true) || AuthHelper::isDatabaseBooleanTrue($tk['status_kehadiran'])) {
+                throw new DomainException('Tiket ini tidak dapat dibatalkan.');
             }
+            if ($tk['status_tiket'] === 'MENUNGGU_PEMBAYARAN') {
+                if (!$payment || $payment['status'] !== 'MENUNGGU') {
+                    throw new DomainException('Status pembayaran tidak konsisten. Hubungi administrator.');
+                }
+                $db->prepare("UPDATE payments SET status=:status WHERE id=:id AND status='MENUNGGU'")
+                    ->execute(['status' => (int) $payment['lewat'] === 1 ? 'KEDALUWARSA' : 'DIBATALKAN', 'id' => $payment['id']]);
+            }
+            $db->prepare("UPDATE tickets SET status_tiket='BATAL' WHERE id=:id AND user_id=:uid")->execute($params);
+            $db->commit();
             header('Location: ' . BASE_URL . '/tiket-saya?dibatalkan=1');
             exit;
+        } catch (DomainException $e) {
+            if ($db->inTransaction()) { $db->rollBack(); }
+            $errorMsg = $e->getMessage();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) { $db->rollBack(); }
+            error_log('[TIXORA] Pembatalan tiket gagal: SQLSTATE=' . $e->getCode());
+            $errorMsg = 'Tiket tidak dapat dibatalkan saat ini. Silakan coba lagi.';
         }
     }
 }

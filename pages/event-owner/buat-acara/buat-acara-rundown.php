@@ -29,6 +29,13 @@ $st->execute(['id' => $eventId]);
 $committees = $st->fetchAll();
 $committeeIds = array_column($committees, 'id');
 
+// Kunci acara di dalam transaksi agar pemeriksaan rundown konsisten dengan endpoint API.
+$lockDraft = static function () use ($db, $eventId, $owner): void {
+    $lock = $db->prepare("SELECT id FROM events WHERE id=:id AND owner_id=:owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
+    $lock->execute(['id'=>$eventId, 'owner'=>$owner['id']]);
+    if (!$lock->fetchColumn()) { throw new DomainException('Acara tidak lagi dapat disunting.'); }
+};
+
 $topError = '';
 $errors = [];
 $form = ['id' => '', 'mulai' => '', 'selesai' => '', 'judul' => '', 'keterangan' => '', 'pic' => ''];
@@ -45,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($aksi === 'hapus') {
                 try {
                     $db->beginTransaction();
+                    $lockDraft();
                     $find = $db->prepare('SELECT judul_sesi, waktu_mulai, waktu_selesai FROM rundowns WHERE id = :id AND event_id = :event FOR UPDATE');
                     $find->execute(['id' => $rid, 'event' => $eventId]);
                     $oldRundown = $find->fetch(PDO::FETCH_ASSOC);
@@ -66,17 +74,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $a = $rows[$pos];
                     try {
                         $db->beginTransaction();
+                        $lockDraft();
+                        $fresh = $loadRows();
+                        if ($fresh !== $rows) { throw new DomainException('Susunan acara berubah. Muat ulang halaman.'); }
                         $upd = $db->prepare("UPDATE rundowns SET waktu_mulai = :m, waktu_selesai = :s WHERE id = :id AND event_id = :e");
                         $upd->execute(['m' => $other['waktu_mulai'], 's' => $other['waktu_selesai'], 'id' => $a['id'], 'e' => $eventId]);
                         $upd->execute(['m' => $a['waktu_mulai'], 's' => $a['waktu_selesai'], 'id' => $other['id'], 'e' => $eventId]);
                         EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $a['id'], ['waktu_mulai_baru' => $other['waktu_mulai'], 'waktu_selesai_baru' => $other['waktu_selesai']]);
                         EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $other['id'], ['waktu_mulai_baru' => $a['waktu_mulai'], 'waktu_selesai_baru' => $a['waktu_selesai']]);
                         $db->commit();
-                    } catch (PDOException $e) {
+                    } catch (Throwable $e) {
                         if ($db->inTransaction()) {
                             $db->rollBack();
                         }
-                        error_log('[TIXORA] rundown wizard swap: ' . $e->getMessage());
+                        error_log('[TIXORA] rundown wizard swap: SQLSTATE=' . $e->getCode());
                     }
                 }
             }
@@ -135,6 +146,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$errors) {
             try {
                 $db->beginTransaction();
+                $lockDraft();
+                foreach ($loadRows() as $existing) {
+                    if ((string) $existing['id'] === $form['id']) { continue; }
+                    if (EventHelper::timeToMinutes($mulai) < EventHelper::timeToMinutes((string) $existing['waktu_selesai']) &&
+                        EventHelper::timeToMinutes($selesai) > EventHelper::timeToMinutes((string) $existing['waktu_mulai'])) {
+                        throw new DomainException('Jadwal bertabrakan dengan kegiatan lain pada acara ini.');
+                    }
+                }
                 $picNameSnapshot = null;
                 foreach ($committees as $committee) {
                     if ((string) $committee['id'] === (string) $form['pic']) {
@@ -166,6 +185,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db->prepare("UPDATE events SET updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute(['id' => $eventId]);
                 $db->commit();
                 EventHelper::redirect($self);
+            } catch (DomainException $e) {
+                if ($db->inTransaction()) { $db->rollBack(); }
+                $topError = $e->getMessage();
             } catch (Throwable $e) {
                 if ($db->inTransaction()) { $db->rollBack(); }
                 error_log('[TIXORA] rundown wizard save failed: ' . get_class($e));

@@ -199,7 +199,7 @@ class UserController
                 SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
                        CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
                 FROM events
-                WHERE id = :event_id FOR UPDATE
+                WHERE id = :event_id AND deleted_at IS NULL FOR UPDATE
             ");
             $stmtEvent->execute(['event_id' => $eventId]);
             $event = $stmtEvent->fetch();

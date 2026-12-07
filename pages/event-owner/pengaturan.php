@@ -8,12 +8,9 @@ require_once __DIR__ . '/event-layout.php';
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 
-// Kolom foto profil (migrasi 014) — dibuat otomatis bila belum ada.
-try {
-    $db->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS foto_profil VARCHAR(255)');
-} catch (Throwable $e) {
-    error_log('[TIXORA] ensure foto_profil: ' . $e->getMessage());
-}
+// Kolom foto_profil disediakan oleh migration 021.
+require_once __DIR__ . '/../../api/helpers/SchemaHelper.php';
+SchemaHelper::requireCurrent($db);
 
 $successMsg = '';
 $errorMsg = '';
@@ -91,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . BASE_URL . '/login');
                 exit;
             } catch (PDOException $e) {
-                error_log('[TIXORA] hapus akun EO: ' . $e->getMessage());
+                error_log('[TIXORA] hapus akun EO: ' . ' SQLSTATE=' . $e->getCode());
                 $errorMsg = 'Penyelenggara tidak dapat dihapus saat ini. Coba lagi nanti.';
             }
         }

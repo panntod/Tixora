@@ -28,14 +28,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'ajukan'
         $topError = 'Lengkapi bagian yang bertanda "Perlu dilengkapi" sebelum mengajukan.';
     } else {
         try {
+            $db->beginTransaction();
+            $lock = $db->prepare("SELECT * FROM events WHERE id=:id AND owner_id=:owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
+            $lock->execute(['id'=>$eventId, 'owner'=>$owner['id']]);
+            $locked = $lock->fetch();
+            if (!$locked || !EventHelper::review($db, $locked)['ready']) {
+                throw new EventWorkflowException('INCOMPLETE_EVENT', 'Acara tidak lagi siap diajukan. Muat ulang halaman.', 409);
+            }
             EventWorkflowHelper::transition(
                 $db, $eventId, (string) $owner['id'], AuthHelper::ROLE_EVENT_OWNER, 'MENUNGGU_TINJAUAN'
             );
+            $db->commit();
             EventHelper::redirect(BASE_URL . '/event-owner/acara-saya?diajukan=1');
         } catch (EventWorkflowException $e) {
+            if ($db->inTransaction()) { $db->rollBack(); }
             $topError = $e->getMessage();
         } catch (Throwable $e) {
-            error_log('[TIXORA] buat-acara langkah 4: ' . $e->getMessage());
+            if ($db->inTransaction()) { $db->rollBack(); }
+            error_log('[TIXORA] buat-acara langkah 4: SQLSTATE=' . $e->getCode());
             $topError = 'Acara gagal diajukan karena kesalahan server. Silakan coba lagi.';
         }
     }

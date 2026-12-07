@@ -200,6 +200,7 @@ class OwnerController
         }
 
         try {
+            $this->db->beginTransaction();
             $hasLocation = SpatialHelper::hasLocationColumn($this->db);
             $stmt = $this->db->prepare("
                 INSERT INTO events (
@@ -237,6 +238,7 @@ class OwnerController
                 INSERT INTO event_submission_logs (event_id, status, catatan) VALUES (:event_id, 'DRAF', 'Draf acara berhasil dibuat.')
             ");
             $stmtLog->execute(['event_id' => $newId]);
+            $this->db->commit();
 
             http_response_code(201);
             echo json_encode([
@@ -244,7 +246,8 @@ class OwnerController
                 'message' => 'Draf acara berhasil disimpan.',
                 'data' => ['id' => $newId]
             ]);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menyimpan draf event. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -452,17 +455,6 @@ class OwnerController
 
         require_once __DIR__ . '/../helpers/PaymentHelper.php';
         PaymentHelper::ensureSchema($this->db);
-
-        $hasDates = (int) $this->db->query("
-        SELECT COUNT(*) FROM information_schema.columns
-        WHERE table_name = 'ticket_categories' AND column_name IN ('mulai_dijual', 'berakhir_dijual')
-        ")->fetchColumn();
-        if ($hasDates < 2) {
-            $sql = file_get_contents(__DIR__ . '/../migrations/005_jadwal_penjualan_tiket.sql');
-            if ($sql !== false) {
-                $this->db->exec($sql);
-            }
-        }
 
         try {
             $this->db->beginTransaction();
@@ -981,6 +973,12 @@ class OwnerController
                 echo json_encode(['success' => false, 'message' => 'Tiket tidak ditemukan atau akses ditolak.']);
                 return;
             }
+            if ($ticketStatus === 'SUDAH_PAKAI') {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Tiket yang sudah digunakan tidak dapat dibatalkan.']);
+                return;
+            }
             if ($ticketStatus === 'BATAL') {
                 $this->db->commit();
                 echo json_encode(['success' => true, 'message' => 'Tiket sudah dibatalkan sebelumnya.']);
@@ -999,7 +997,7 @@ class OwnerController
             $this->db->prepare("
                 UPDATE tickets
                 SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status_tiket <> 'BATAL'
+                WHERE id = :id AND status_tiket IN ('AKTIF', 'MENUNGGU_PEMBAYARAN')
             ")->execute(['id' => $ticketId]);
 
             $this->db->commit();

@@ -157,7 +157,7 @@ class ScannerController
                     409,
                     'SUDAH_DIGUNAKAN',
                     "PERINGATAN: Tiket ini SUDAH DIGUNAKAN (check-in sebelumnya) oleh peserta {$ticket['user_nama']}!",
-                    $this->attendeeData($ticket) + ['waktu_check_in' => $this->formatTime($ticket['updated_at'] ?? null)]
+                    $this->attendeeData($ticket) + ['waktu_check_in' => $this->formatTime($this->ticketModel->getCheckInTime($ticket['id']))]
                 );
                 return;
             }
@@ -196,6 +196,20 @@ class ScannerController
 
             // 6. Perubahan tiket dan audit check-in harus satu transaksi.
             $this->db->beginTransaction();
+            $eventLock = $this->db->prepare('SELECT owner_id, status_verifikasi FROM events WHERE id = :id AND deleted_at IS NULL FOR UPDATE');
+            $eventLock->execute(['id' => $ticket['event_id']]);
+            $lockedEvent = $eventLock->fetch(PDO::FETCH_ASSOC);
+            if (!$lockedEvent || $lockedEvent['status_verifikasi'] !== EventStatus::PUBLISHED) {
+                $this->db->rollBack();
+                $this->fail(409, 'ACARA_TIDAK_AKTIF', 'Acara tidak aktif sehingga tiket tidak dapat digunakan.', $this->attendeeData($ticket));
+                return;
+            }
+            if (($_SESSION['user']['role'] ?? '') !== AuthHelper::ROLE_ADMIN
+                && (string) $lockedEvent['owner_id'] !== (string) ($_SESSION['user']['id'] ?? '')) {
+                $this->db->rollBack();
+                $this->fail(403, 'BUKAN_ACARA_ANDA', 'Tiket ini bukan milik acara Anda.', $this->attendeeData($ticket));
+                return;
+            }
             if (!$this->ticketModel->markAsPresent($ticket['id'])) {
                 $this->db->rollBack();
                 $this->fail(409, 'BARU_DIGUNAKAN', 'PERINGATAN: Tiket ini baru saja digunakan oleh pemindaian lain.', $this->attendeeData($ticket));

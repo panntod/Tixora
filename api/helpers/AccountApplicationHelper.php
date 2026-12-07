@@ -20,24 +20,8 @@ final class AccountApplicationHelper
     /** Menjalankan migrasi 012 bila kolom belum ada, sekali per request. */
     public static function ensureSchema(PDO $db): void
     {
-        static $done = false;
-        if ($done) {
-            return;
-        }
-        $done = true;
-
-        $exists = $db->query("
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'status_pengajuan'
-        ")->fetchColumn();
-
-        if (!$exists) {
-            $sql = file_get_contents(__DIR__ . '/../migrations/012_pengajuan_akun_penyelenggara.sql');
-            if ($sql === false) {
-                throw new RuntimeException('File migrasi 012_pengajuan_akun_penyelenggara.sql tidak ditemukan.');
-            }
-            $db->exec($sql);
-        }
+        require_once __DIR__ . '/SchemaHelper.php';
+        SchemaHelper::requireCurrent($db);
     }
 
 

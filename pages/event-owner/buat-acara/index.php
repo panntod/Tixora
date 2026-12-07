@@ -104,6 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     $db->beginTransaction();
                     if ($event) {
+                        $lock = $db->prepare("SELECT id FROM events WHERE id=:id AND owner_id=:owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
+                        $lock->execute(['id'=>$event['id'], 'owner'=>$owner['id']]);
+                        if (!$lock->fetchColumn()) { throw new DomainException('Acara tidak lagi dapat disunting. Muat ulang halaman.'); }
                         $sql = "UPDATE events SET judul_event = :judul, kategori = :kategori, deskripsi = :deskripsi,
                                     tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara"
                             . ($hasLocation ? ", location = " . SpatialHelper::pointSql() : "")
@@ -139,11 +142,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     EventHelper::redirect($aksi === 'draf'
                         ? BASE_URL . '/event-owner/acara-saya?draf=1'
                         : EventHelper::stepUrl(2, $eventId));
+                } catch (DomainException $e) {
+                    if ($db->inTransaction()) { $db->rollBack(); }
+                    $topError = $e->getMessage();
                 } catch (PDOException $e) {
                     if ($db->inTransaction()) {
                         $db->rollBack();
                     }
-                    error_log('[TIXORA] buat-acara langkah 1: SQLSTATE=' . (string) $e->getCode() . ' ' . $e->getMessage());
+                    error_log('[TIXORA] buat-acara langkah 1: SQLSTATE=' . (string) $e->getCode());
                     $topError = 'Draf gagal disimpan karena kesalahan server. Silakan coba lagi.';
                 }
             }

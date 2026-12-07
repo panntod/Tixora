@@ -170,11 +170,6 @@ class MailHelper
     public static function throttle(PDO $db, string $identifier, string $type, int $max, int $windowMinutes): bool
     {
         try {
-            $db->exec("CREATE TABLE IF NOT EXISTS rate_limits (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(), identifier VARCHAR(255) NOT NULL,
-                attempt_type VARCHAR(50) NOT NULL, success BOOLEAN NOT NULL DEFAULT FALSE,
-                ip_address VARCHAR(45), user_agent VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )");
             $count = $db->prepare("SELECT COUNT(*) FROM rate_limits WHERE identifier = :id AND attempt_type = :t
                 AND created_at > CURRENT_TIMESTAMP - make_interval(mins => CAST(:m AS integer))");
             $count->execute(['id' => $identifier, 't' => $type, 'm' => (string)$windowMinutes]);

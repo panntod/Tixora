@@ -105,30 +105,13 @@ class PaymentHelper
     }
 
     /**
-     * Menjalankan api/migrations/002_payment.sql satu kali jika kolom harga belum ada.
+     * Memastikan migration deployment telah diterapkan (baca-saja).
      * Hanya menambah struktur baru; tidak mengubah atau menghapus data yang sudah ada.
      */
     public static function ensureSchema(PDO $db): void
     {
-        static $checked = false;
-        if ($checked) {
-            return;
-        }
-        $checked = true;
-
-        $exists = $db->query(
-            "SELECT 1 FROM information_schema.columns
-             WHERE table_name = 'ticket_categories' AND column_name = 'harga'
-             LIMIT 1"
-        )->fetchColumn();
-
-        if (!$exists) {
-            $sql = file_get_contents(__DIR__ . '/../migrations/002_payment.sql');
-            if ($sql === false) {
-                throw new RuntimeException('File migrasi api/migrations/002_payment.sql tidak ditemukan.');
-            }
-            $db->exec($sql);
-        }
+        require_once __DIR__ . '/SchemaHelper.php';
+        SchemaHelper::requireCurrent($db);
     }
 
     /**
@@ -242,7 +225,7 @@ class PaymentHelper
                 $db->rollBack();
                 return $ticketStatus === 'BATAL' ? 'CANCELLED' : 'INCONSISTENT';
             }
-            if ($payment['status'] === 'KEDALUWARSA' || $payment['lewat']) {
+            if ($payment['status'] === 'KEDALUWARSA' || (int) $payment['lewat'] === 1) {
                 if ($payment['status'] === 'KEDALUWARSA' && $ticketStatus === 'BATAL') {
                     $db->commit();
                     return 'EXPIRED';
@@ -326,7 +309,7 @@ class PaymentHelper
                 return false;
             }
 
-            $newStatus = $payment['lewat'] ? 'KEDALUWARSA' : 'DIBATALKAN';
+            $newStatus = (int) $payment['lewat'] === 1 ? 'KEDALUWARSA' : 'DIBATALKAN';
             $db->prepare("
                 UPDATE payments SET status = :status, updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND status = 'MENUNGGU'

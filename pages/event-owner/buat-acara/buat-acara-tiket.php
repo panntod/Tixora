@@ -108,6 +108,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $db->beginTransaction();
+                $lock = $db->prepare("SELECT id FROM events WHERE id = :id AND owner_id = :owner AND status_verifikasi IN ('DRAF','DITOLAK') FOR UPDATE");
+                $lock->execute(['id' => $event['id'], 'owner' => $owner['id']]);
+                if (!$lock->fetchColumn()) {
+                    throw new DomainException('Acara tidak lagi dapat disunting. Muat ulang halaman.');
+                }
+                $count = $db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :id AND status_tiket <> 'BATAL'");
+                $count->execute(['id' => $event['id']]);
+                if ((int) $count->fetchColumn() > array_sum(array_column($parsed, 'kuota'))) {
+                    throw new DomainException('Kuota tidak boleh lebih kecil dari jumlah tiket yang masih berlaku.');
+                }
                 $db->prepare("DELETE FROM ticket_categories WHERE event_id = :id")->execute(['id' => $event['id']]);
                 $ins = $db->prepare("
                     INSERT INTO ticket_categories (event_id, nama_kategori, kuota, wajib_ktm, harga, mulai_dijual, berakhir_dijual, created_at)
@@ -124,11 +134,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 EventHelper::redirect($aksi === 'draf'
                     ? BASE_URL . '/event-owner/acara-saya?draf=1'
                     : EventHelper::stepUrl(3, (string) $event['id']));
+            } catch (DomainException $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                $topError = $e->getMessage();
             } catch (PDOException $e) {
                 if ($db->inTransaction()) {
                     $db->rollBack();
                 }
-                error_log('[TIXORA] buat-acara langkah 2: ' . $e->getMessage());
+                error_log('[TIXORA] buat-acara langkah 2: ' . ' SQLSTATE=' . $e->getCode());
                 $topError = 'Kategori gagal disimpan karena kesalahan server. Silakan coba lagi.';
             }
         }

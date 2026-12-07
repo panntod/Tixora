@@ -28,20 +28,8 @@ final class AdminNotificationHelper
     /** Membuat tabel penanda baca bila belum ada (migrasi 011), sekali per request. */
     public static function ensureSchema(PDO $db): void
     {
-        static $done = false;
-        if ($done) {
-            return;
-        }
-        $done = true;
-
-        $exists = $db->query("SELECT to_regclass('public.admin_notification_state')")->fetchColumn();
-        if (!$exists) {
-            $sql = file_get_contents(__DIR__ . '/../migrations/011_admin_notification_state.sql');
-            if ($sql === false) {
-                throw new RuntimeException('File migrasi 011_admin_notification_state.sql tidak ditemukan.');
-            }
-            $db->exec($sql);
-        }
+        require_once __DIR__ . '/SchemaHelper.php';
+        SchemaHelper::requireCurrent($db);
     }
 
     /** Menandai semua notifikasi yang ada sekarang sebagai sudah dibaca oleh admin ini. */

@@ -36,29 +36,11 @@ final class EventHelper
         return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     }
 
-    /** Menambah kolom masa penjualan (migrasi 005) bila belum ada, plus kolom harga (migrasi 002). */
+    /** Memastikan migration deployment telah diterapkan (baca-saja). */
     public static function ensureSchema(PDO $db): void
     {
-        static $done = false;
-        if ($done) {
-            return;
-        }
-        $done = true;
-
-        if (class_exists('PaymentHelper')) {
-            PaymentHelper::ensureSchema($db);
-        }
-        $has = (int) $db->query("
-            SELECT COUNT(*) FROM information_schema.columns
-            WHERE table_name = 'ticket_categories' AND column_name IN ('mulai_dijual', 'berakhir_dijual')
-        ")->fetchColumn();
-        if ($has < 2) {
-            $sql = file_get_contents(__DIR__ . '/../migrations/005_jadwal_penjualan_tiket.sql');
-            if ($sql === false) {
-                throw new RuntimeException('File migrasi 005_jadwal_penjualan_tiket.sql tidak ditemukan.');
-            }
-            $db->exec($sql);
-        }
+        require_once __DIR__ . '/SchemaHelper.php';
+        SchemaHelper::requireCurrent($db);
     }
 
     public static function stepUrl(int $step, ?string $eventId = null): string
@@ -348,7 +330,7 @@ final class EventHelper
             'rundown'     => $rundown,
             'rab_total'   => (float) $rabTotal,
             'rab_count'   => (int) $rabCount,
-            'ready'       => !$info && $totalKuota > 0 && $rundown > 0,
+            'ready'       => !$info && $totalKuota > 0 && $totalKuota <= (int) $event['kuota'] && $rundown > 0,
         ];
     }
 
