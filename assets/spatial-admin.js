@@ -77,6 +77,20 @@
             return root;
         }
 
+        // Terbang ke lokasi satu acara pada zoom maksimum, lalu tampilkan kartu acaranya.
+        function zoomToItem(it) {
+            const target = L.latLng(it.lat, it.lng);
+            const zoom = map.getMaxZoom() || 19;
+            map.closePopup();
+            const show = function () {
+                L.popup({ className: 'admin-map-popup', minWidth: 230, maxWidth: 280, offset: [0, -8] })
+                    .setLatLng(target).setContent(cardFor(it)).openOn(map);
+            };
+            if (map.getZoom() >= zoom && map.getCenter().distanceTo(target) < 2) { show(); return; }
+            map.once('moveend', function () { setTimeout(show, 80); });
+            map.flyTo(target, zoom, { duration: 0.8 });
+        }
+
         function clusterCard(list) {
             const root = node('div', 'admin-card');
             root.appendChild(node('div', 'admin-card-title', list.length + ' acara di lokasi ini'));
@@ -85,6 +99,12 @@
                 const li = node('li');
                 const dot = node('i', 'admin-dot'); dot.style.background = colorOf[it.status] || '#8A90A6';
                 const a = node('a', null, it.title || 'Acara TIXORA'); a.href = detailUrl(it.id);
+                a.title = 'Perbesar peta ke lokasi acara ini';
+                a.addEventListener('click', function (event) {
+                    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    event.preventDefault();
+                    zoomToItem(it);
+                });
                 li.append(dot, a);
                 ul.appendChild(li);
             });

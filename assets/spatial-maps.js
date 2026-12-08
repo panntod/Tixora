@@ -254,13 +254,75 @@
         return root;
     }
 
-    function bindEventInfo(marker, feature, baseUrl, map) {
-        const options = { closeButton: false, autoPan: false, offset: [0, -30], minWidth: 220, maxWidth: 280, className: 'spatial-hover-card' };
+    // Terbang ke lokasi sebuah acara pada zoom maksimum lalu tampilkan kartu acara tunggalnya.
+    function focusEvent(map, feature, baseUrl) {
+        const c = feature.geometry.coordinates;
+        const latlng = L.latLng(Number(c[1]), Number(c[0]));
+        const target = map.getMaxZoom() || 19;
+        map.closePopup();
+        const show = function () {
+            L.popup({ closeButton: true, autoPan: true, offset: [0, -30], minWidth: 220, maxWidth: 280, className: 'spatial-hover-card' })
+                .setLatLng(latlng).setContent(infoCard(feature, baseUrl)).openOn(map);
+        };
+        if (map.getZoom() >= target && map.getCenter().distanceTo(latlng) < 2) { show(); return; }
+        map.once('moveend', function () { setTimeout(show, 60); });
+        map.flyTo(latlng, target, { duration: 0.8 });
+    }
+
+    // Kartu daftar untuk beberapa acara yang berada di titik yang sama (atau terlalu dekat untuk dipisah).
+    function listCard(features, baseUrl, map) {
+        const root = document.createElement('div');
+        root.className = 'spatial-card';
+        const head = document.createElement('div');
+        head.className = 'spatial-card-title';
+        head.textContent = features.length + ' acara di lokasi ini';
+        root.appendChild(head);
+        const place = (features[0].properties && [features[0].properties.venue, features[0].properties.city].filter(Boolean).join(', ')) || '';
+        if (place && features.every(function (f) {
+            const p = f.properties || {};
+            return [p.venue, p.city].filter(Boolean).join(', ') === place;
+        })) {
+            const meta = document.createElement('div');
+            meta.className = 'spatial-card-meta';
+            meta.textContent = place;
+            root.appendChild(meta);
+        }
+        const list = document.createElement('ul');
+        list.className = 'spatial-card-list';
+        features.forEach(function (feature) {
+            const p = feature.properties || {};
+            const li = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = baseUrl + '/detail-acara?id=' + encodeURIComponent(String(p.id || ''));
+            link.textContent = p.title || 'Event TIXORA';
+            link.title = 'Perbesar peta ke lokasi acara ini';
+            link.addEventListener('click', function (event) {
+                // Klik biasa: zoom ke lokasi acara. Ctrl/Cmd/klik tengah tetap membuka halaman detail.
+                if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || !map) return;
+                event.preventDefault();
+                focusEvent(map, feature, baseUrl);
+            });
+            li.appendChild(link);
+            const sub = [p.category, p.distance_m !== undefined && p.distance_m !== null && Number.isFinite(Number(p.distance_m))
+                ? formatDistance(Number(p.distance_m)) : ''].filter(Boolean).join(' · ');
+            if (sub) {
+                const small = document.createElement('small');
+                small.textContent = sub;
+                li.appendChild(small);
+            }
+            list.appendChild(li);
+        });
+        root.appendChild(list);
+        return root;
+    }
+
+    function bindHoverContent(marker, content, map, offsetY) {
+        const options = { closeButton: false, autoPan: false, offset: [0, offsetY], minWidth: 220, maxWidth: 280, className: 'spatial-hover-card' };
         if (!canHover()) {
-            marker.bindPopup(infoCard(feature, baseUrl), Object.assign({}, options, { closeButton: true, autoPan: true, offset: [0, -24] }));
+            marker.bindPopup(content, Object.assign({}, options, { closeButton: true, autoPan: true, offset: [0, offsetY + 6] }));
             return marker;
         }
-        const popup = L.popup(options).setContent(infoCard(feature, baseUrl));
+        const popup = L.popup(options).setContent(content);
         let closeTimer = null;
         const cancelClose = function () { clearTimeout(closeTimer); };
         const scheduleClose = function () {
@@ -284,6 +346,10 @@
         return marker;
     }
 
+    function bindEventInfo(marker, feature, baseUrl, map) {
+        return bindHoverContent(marker, infoCard(feature, baseUrl), map, -30);
+    }
+
     function formatDistance(meters) {
         if (!Number.isFinite(meters)) return '';
         return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1).replace('.', ',') + ' km';
@@ -296,7 +362,26 @@
         }) : [];
     }
 
+    function clusterIcon(count) {
+        return L.divIcon({
+            className: '',
+            html: '<span class="spatial-cluster-icon">' + count + '</span>',
+            iconSize: [36, 36],
+            iconAnchor: [18, 18]
+        });
+    }
+
+    // Titik dianggap "tidak bisa dipisah dengan zoom" jika semua koordinatnya identik / sangat berdekatan
+    // atau peta sudah di zoom maksimum. Pada kasus itu klik/hover membuka daftar acara, bukan zoom.
+    const STACK_METERS = 15;
+    const LIST_ZOOM = 17;
+
     function clusterMarkers(map, group, features, baseUrl) {
+        const signature = map.getZoom() + '|' + features.map(function (f) {
+            return (f.properties && f.properties.id) + '@' + f.geometry.coordinates.join(',');
+        }).join(';');
+        if (group._clusterSignature === signature) return;
+        group._clusterSignature = signature;
         group.clearLayers();
         const buckets = new Map();
         const zoom = map.getZoom();
@@ -317,18 +402,20 @@
             }
             const lat = items.reduce((sum, item) => sum + item.latlng[0], 0) / items.length;
             const lng = items.reduce((sum, item) => sum + item.latlng[1], 0) / items.length;
-            const icon = L.divIcon({
-                className: '',
-                html: '<span class="spatial-cluster-icon">' + items.length + '</span>',
-                iconSize: [36, 36],
-                iconAnchor: [18, 18]
-            });
-            L.marker([lat, lng], { icon: icon, keyboard: true })
-                .bindTooltip(items.length + ' event di sekitar titik ini')
-                .on('click', function () {
-                    const bounds = L.latLngBounds(items.map(item => item.latlng));
-                    map.fitBounds(bounds.pad(0.25), { maxZoom: 17 });
-                }).addTo(group);
+            const bounds = L.latLngBounds(items.map(item => item.latlng));
+            const spread = bounds.getNorthEast().distanceTo(bounds.getSouthWest());
+            const marker = L.marker([lat, lng], { icon: clusterIcon(items.length), keyboard: true });
+
+            if (spread < STACK_METERS || zoom >= LIST_ZOOM) {
+                // Beberapa acara di titik yang sama: tampilkan semuanya dalam satu kartu daftar.
+                bindHoverContent(marker, listCard(items.map(item => item.feature), baseUrl, map), map, -24);
+            } else {
+                marker.bindTooltip(items.length + ' event di sekitar titik ini')
+                    .on('click', function () {
+                        map.fitBounds(bounds.pad(0.25), { maxZoom: 18 });
+                    });
+            }
+            marker.addTo(group);
         });
     }
 
@@ -582,6 +669,7 @@
                 refreshHeat();
             });
             map.on('moveend zoomend resize', refreshHeat);
+            map.on('zoomend', function () { clusterMarkers(map, group, features, el.dataset.baseUrl || ''); });
             if (features.length) {
                 map.fitBounds(L.latLngBounds(features.map(f => [Number(f.geometry.coordinates[1]), Number(f.geometry.coordinates[0])])).pad(0.15), { maxZoom: 12 });
             }
@@ -592,7 +680,8 @@
     document.addEventListener('DOMContentLoaded', function () {
         if (!window.L) {
             document.querySelectorAll('[data-spatial-map], [data-spatial-events-map], [data-spatial-picker]').forEach(function (el) {
-                const status = el.querySelector('[data-spatial-status]') || scope.querySelector('[data-spatial-events-status]');
+                const holder = el.closest('[data-spatial-explorer]') || document;
+                const status = el.querySelector('[data-spatial-status]') || holder.querySelector('[data-spatial-count]');
                 if (status) status.textContent = 'Library peta tidak berhasil dimuat. Periksa koneksi jaringan/CDN.';
             });
             return;
