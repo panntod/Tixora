@@ -80,10 +80,13 @@
 .spatial-card-link { display: block; margin-top: 6px; padding: 9px 12px; border-radius: 10px; background: #4b34db; color: #fff !important; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .spatial-card-link:hover { background: #3a27b8; }
 .spatial-card-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; max-height: 230px; overflow-y: auto; }
-.spatial-card-list li { display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: #f6f5ff; }
+.spatial-card-list li { position: relative; display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: #f6f5ff; cursor: pointer; }
+.spatial-card-list a::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
+.spatial-card-list a { outline: none; }
+.spatial-card-list a:focus-visible::after { outline: 2px solid #5b3fd6; outline-offset: -2px; }
 .spatial-card-list li:hover { background: #ebe8ff; }
 .spatial-card-list a { color: #4430c5; font-size: 14px; font-weight: 700; line-height: 1.3; text-decoration: none; }
-.spatial-card-list a:hover { text-decoration: underline; }
+.spatial-card-list li:hover a { text-decoration: underline; }
 .spatial-card-list small { color: #666d83; font-size: 12px; }
 @media (max-width: 620px) {
     .spatial-explorer { padding: 14px; }
@@ -133,7 +136,11 @@
 .admin-card-link { display: block; margin-top: 6px; padding: 9px 12px; border-radius: 8px; background: #5b6ef0; color: #fff !important; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .admin-card-link:hover { background: #4a5ce0; }
 .admin-card-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 220px; overflow-y: auto; }
-.admin-card-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.admin-card-list li { position: relative; display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.admin-card-list li:hover { background: #f1f3ff; }
+.admin-card-list a { outline: none; }
+.admin-card-list a:focus-visible::after { outline: 2px solid #4a5ce0; outline-offset: -2px; }
+.admin-card-list a::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
 .admin-card-list a { color: #4a5ce0; font-weight: 700; text-decoration: none; }
 .admin-noloc { margin-top: 16px; border: 1px solid #f5dfae; border-radius: 12px; padding: 12px 16px; background: #fffbef; }
 .admin-noloc summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #b7791f; }
