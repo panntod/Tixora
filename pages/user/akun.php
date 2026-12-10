@@ -160,7 +160,8 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
                     <?php endif; ?>
                     <form method="POST" action="<?= BASE_URL ?>/logout" style="margin:0">
                         <?= ViewHelper::csrfField() ?>
-                        <button type="submit" class="side-link" style="border:0;background:none;color:#B91C1C;cursor:pointer">Keluar</button>
+                        <button type="submit" class="side-link"
+                            style="border:0;background:none;color:#B91C1C;cursor:pointer">Keluar</button>
                     </form>
                 </nav>
 
@@ -195,7 +196,7 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
                                         value="<?= htmlspecialchars($user['nama'] ?? '') ?>" required>
                                 </div>
                                 <div>
-                                    <label class="field-label">Surel (Email)</label>
+                                    <label class="field-label">Email</label>
                                     <input type="email" class="input"
                                         value="<?= htmlspecialchars($user['email'] ?? '') ?>" readonly
                                         style="background:#F8F8FC">

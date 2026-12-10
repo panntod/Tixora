@@ -57,7 +57,7 @@ final class OwnerApplicationHelper
             return ['ok' => false, 'error' => 'Kontak harus berupa nomor WhatsApp Indonesia yang valid, contoh: +62 897-9777-9879.'];
         }
         if (!$email) {
-            return ['ok' => false, 'error' => 'Surel tidak valid.'];
+            return ['ok' => false, 'error' => 'Email tidak valid.'];
         }
         if (strlen($password) < 8 || strlen($password) > 72) {
             return ['ok' => false, 'error' => 'Kata sandi harus 8–72 byte agar seluruh karakter diproses oleh algoritme hash.'];
@@ -67,7 +67,7 @@ final class OwnerApplicationHelper
         $check = $db->prepare("SELECT 1 FROM users WHERE LOWER(email) = :email");
         $check->execute(['email' => $email]);
         if ($check->fetchColumn()) {
-            return ['ok' => false, 'error' => 'Surel tersebut sudah terdaftar di sistem. Silakan masuk.'];
+            return ['ok' => false, 'error' => 'Email tersebut sudah terdaftar di sistem. Silakan masuk.'];
         }
 
         try {
@@ -79,11 +79,11 @@ final class OwnerApplicationHelper
                 RETURNING id
             ");
             $ins->execute([
-                'nama'      => $nama,
-                'email'     => $email,
-                'password'  => password_hash($password, PASSWORD_BCRYPT),
-                'wa'        => $kontak,
-                'role_id'   => AuthHelper::ROLE_EVENT_OWNER,
+                'nama' => $nama,
+                'email' => $email,
+                'password' => password_hash($password, PASSWORD_BCRYPT),
+                'wa' => $kontak,
+                'role_id' => AuthHelper::ROLE_EVENT_OWNER,
             ]);
             $id = (string) $ins->fetchColumn();
             $db->prepare("INSERT INTO account_application_logs
@@ -95,14 +95,21 @@ final class OwnerApplicationHelper
                 $db->rollBack();
             }
             if ($e instanceof PDOException && $e->getCode() === '23505') {
-                return ['ok' => false, 'error' => 'Surel tersebut sudah terdaftar di sistem. Silakan masuk.'];
+                return ['ok' => false, 'error' => 'Email tersebut sudah terdaftar di sistem. Silakan masuk.'];
             }
             AppLogger::error('owner_application', 'register', $e);
             return ['ok' => false, 'error' => 'Pendaftaran gagal karena kesalahan server. Silakan coba lagi.'];
         }
 
-        return ['ok' => true, 'error' => null, 'user' => [
-            'id' => $id, 'nama' => $nama, 'email' => $email, 'role' => AuthHelper::ROLE_EVENT_OWNER,
-        ]];
+        return [
+            'ok' => true,
+            'error' => null,
+            'user' => [
+                'id' => $id,
+                'nama' => $nama,
+                'email' => $email,
+                'role' => AuthHelper::ROLE_EVENT_OWNER,
+            ]
+        ];
     }
 }

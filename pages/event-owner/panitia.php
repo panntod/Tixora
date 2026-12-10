@@ -10,7 +10,7 @@ $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 $event = EO::loadEvent($db, $owner);
 $id = $event['id'];
 
-$stmt = $db->prepare('SELECT id, nama_panitia, posisi_jabatan, divisi, kontak, surel FROM committees WHERE event_id = :id ORDER BY created_at ASC');
+$stmt = $db->prepare('SELECT id, nama_panitia, posisi_jabatan, divisi, kontak, email FROM committees WHERE event_id = :id ORDER BY created_at ASC');
 $stmt->execute(['id' => $id]);
 $members = $stmt->fetchAll();
 
@@ -23,83 +23,93 @@ if (($_GET['dari'] ?? '') === 'rundown' && in_array($event['status_verifikasi'],
 $subtitle = '<span class="slate" style="font-size:16px">' . count($members) . ' anggota</span>';
 EO::open($db, $owner, $event, 'panitia', $subtitle, '', 'Kepanitiaan', 'Panitia');
 ?>
-                <div class="cols">
-                    <div class="tbl-card" style="flex:1;min-width:0;padding:8px 16px 16px">
-                        <div class="alert alert-error" id="e-list" style="display:none;margin:8px 0"></div>
-                        <div class="tbl-head">
-                            <div class="tbl-cell" style="flex:1.4">NAMA</div>
-                            <div class="tbl-cell" style="flex:1.6">PERAN</div>
-                            <div class="tbl-cell" style="flex:1">DIVISI</div>
-                            <div class="tbl-cell" style="flex:1.6">KONTAK</div>
-                            <div class="tbl-cell" style="flex:none;width:112px"></div>
-                        </div>
-                        <?php foreach ($members as $m): ?>
-                            <div class="tbl-row">
-                                <div class="tbl-cell" style="flex:1.4"><b><?= EO::e($m['nama_panitia']) ?></b></div>
-                                <div class="tbl-cell" style="flex:1.6"><?= EO::e($m['posisi_jabatan']) ?></div>
-                                <div class="tbl-cell" style="flex:1"><?= EO::e($m['divisi'] ?: '-') ?></div>
-                                <div class="tbl-cell" style="flex:1.6;min-width:0;overflow-wrap:anywhere">
-                                    <?= EO::e($m['kontak'] ?: '-') ?>
-                                    <?php if (!empty($m['surel'])): ?><div class="cell-sub"><?= EO::e($m['surel']) ?></div><?php endif; ?>
-                                </div>
-                                <div class="tbl-cell" style="flex:none;width:112px;display:flex;gap:4px;justify-content:flex-end">
-                                    <button type="button" class="button ghost-button small-button js-edit" style="cursor:pointer"
-                                        data-id="<?= EO::e($m['id']) ?>" data-nama="<?= EO::e($m['nama_panitia']) ?>" data-peran="<?= EO::e($m['posisi_jabatan']) ?>"
-                                        data-divisi="<?= EO::e($m['divisi']) ?>" data-wa="<?= EO::e($m['kontak']) ?>" data-surel="<?= EO::e($m['surel']) ?>">Edit</button>
-                                    <button type="button" class="button ghost-button small-button js-hapus" style="cursor:pointer;color:#B91C1C"
-                                        data-id="<?= EO::e($m['id']) ?>" data-nama="<?= EO::e($m['nama_panitia']) ?>">Hapus</button>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                        <?php if (!$members): ?><div class="empty-note">Belum ada anggota panitia.</div><?php endif; ?>
-                    </div>
-
-                    <div class="card" style="width:424px;flex:none;box-sizing:border-box">
-                        <h2 class="card-title" id="form-title">Tambah anggota</h2>
-                        <?php if ($backUrl): ?>
-                            <p class="help" style="margin:-8px 0 16px">Setelah disimpan, Anda otomatis kembali ke langkah Rundown. <a href="<?= EO::e($backUrl) ?>" style="color:#4b34db">Kembali tanpa menambah</a></p>
-                        <?php endif; ?>
-                        <form id="form-panitia" class="stack gap-16" novalidate>
-                            <div>
-                                <label class="field-label" for="f-nama">Nama lengkap</label>
-                                <input class="input" id="f-nama" type="text" maxlength="255" style="width:100%">
-                                <div class="help help-error" id="e-nama" style="display:none"></div>
-                            </div>
-                            <div>
-                                <label class="field-label" for="f-peran">Peran</label>
-                                <input class="input" id="f-peran" type="text" maxlength="100" placeholder="Contoh: Koordinator Dokumentasi" style="width:100%">
-                                <div class="help help-error" id="e-peran" style="display:none"></div>
-                            </div>
-                            <div>
-                                <label class="field-label" for="f-divisi">Divisi</label>
-                                <input class="input" id="f-divisi" type="text" maxlength="100" placeholder="Contoh: Humas" style="width:100%">
-                            </div>
-                            <div>
-                                <label class="field-label" for="f-wa">Nomor WhatsApp</label>
-                                <input class="input" id="f-wa" type="tel" maxlength="20" placeholder="0812-3456-7890" style="width:100%">
-                                <div class="help help-error" id="e-wa" style="display:none"></div>
-                            </div>
-                            <div>
-                                <label class="field-label" for="f-surel">Surel</label>
-                                <input class="input" id="f-surel" type="email" maxlength="255" style="width:100%">
-                                <div class="help help-error" id="e-surel" style="display:none"></div>
-                            </div>
-                            <div class="help help-error" id="e-form" style="display:none"></div>
-                            <button type="submit" id="btn-simpan" class="button primary-button full-width" style="cursor:pointer">Simpan anggota</button>
-                            <button type="button" id="btn-batal-edit" class="button secondary-button full-width" style="cursor:pointer;display:none">Batal edit</button>
-                        </form>
-                    </div>
+<div class="cols">
+    <div class="tbl-card" style="flex:1;min-width:0;padding:8px 16px 16px">
+        <div class="alert alert-error" id="e-list" style="display:none;margin:8px 0"></div>
+        <div class="tbl-head">
+            <div class="tbl-cell" style="flex:1.4">NAMA</div>
+            <div class="tbl-cell" style="flex:1.6">PERAN</div>
+            <div class="tbl-cell" style="flex:1">DIVISI</div>
+            <div class="tbl-cell" style="flex:1.6">KONTAK</div>
+            <div class="tbl-cell" style="flex:none;width:112px"></div>
+        </div>
+        <?php foreach ($members as $m): ?>
+            <div class="tbl-row">
+                <div class="tbl-cell" style="flex:1.4"><b><?= EO::e($m['nama_panitia']) ?></b></div>
+                <div class="tbl-cell" style="flex:1.6"><?= EO::e($m['posisi_jabatan']) ?></div>
+                <div class="tbl-cell" style="flex:1"><?= EO::e($m['divisi'] ?: '-') ?></div>
+                <div class="tbl-cell" style="flex:1.6;min-width:0;overflow-wrap:anywhere">
+                    <?= EO::e($m['kontak'] ?: '-') ?>
+                    <?php if (!empty($m['email'])): ?>
+                        <div class="cell-sub"><?= EO::e($m['email']) ?></div><?php endif; ?>
                 </div>
+                <div class="tbl-cell" style="flex:none;width:112px;display:flex;gap:4px;justify-content:flex-end">
+                    <button type="button" class="button ghost-button small-button js-edit" style="cursor:pointer"
+                        data-id="<?= EO::e($m['id']) ?>" data-nama="<?= EO::e($m['nama_panitia']) ?>"
+                        data-peran="<?= EO::e($m['posisi_jabatan']) ?>" data-divisi="<?= EO::e($m['divisi']) ?>"
+                        data-wa="<?= EO::e($m['kontak']) ?>" data-email="<?= EO::e($m['email']) ?>">Edit</button>
+                    <button type="button" class="button ghost-button small-button js-hapus"
+                        style="cursor:pointer;color:#B91C1C" data-id="<?= EO::e($m['id']) ?>"
+                        data-nama="<?= EO::e($m['nama_panitia']) ?>">Hapus</button>
+                </div>
+            </div>
+        <?php endforeach; ?>
+        <?php if (!$members): ?>
+            <div class="empty-note">Belum ada anggota panitia.</div><?php endif; ?>
+    </div>
+
+    <div class="card" style="width:424px;flex:none;box-sizing:border-box">
+        <h2 class="card-title" id="form-title">Tambah anggota</h2>
+        <?php if ($backUrl): ?>
+            <p class="help" style="margin:-8px 0 16px">Setelah disimpan, Anda otomatis kembali ke langkah Rundown. <a
+                    href="<?= EO::e($backUrl) ?>" style="color:#4b34db">Kembali tanpa menambah</a></p>
+        <?php endif; ?>
+        <form id="form-panitia" class="stack gap-16" novalidate>
+            <div>
+                <label class="field-label" for="f-nama">Nama lengkap</label>
+                <input class="input" id="f-nama" type="text" maxlength="255" style="width:100%">
+                <div class="help help-error" id="e-nama" style="display:none"></div>
+            </div>
+            <div>
+                <label class="field-label" for="f-peran">Peran</label>
+                <input class="input" id="f-peran" type="text" maxlength="100"
+                    placeholder="Contoh: Koordinator Dokumentasi" style="width:100%">
+                <div class="help help-error" id="e-peran" style="display:none"></div>
+            </div>
+            <div>
+                <label class="field-label" for="f-divisi">Divisi</label>
+                <input class="input" id="f-divisi" type="text" maxlength="100" placeholder="Contoh: Humas"
+                    style="width:100%">
+            </div>
+            <div>
+                <label class="field-label" for="f-wa">Nomor WhatsApp</label>
+                <input class="input" id="f-wa" type="tel" maxlength="20" placeholder="0812-3456-7890"
+                    style="width:100%">
+                <div class="help help-error" id="e-wa" style="display:none"></div>
+            </div>
+            <div>
+                <label class="field-label" for="f-email">Email</label>
+                <input class="input" id="f-email" type="email" maxlength="255" style="width:100%">
+                <div class="help help-error" id="e-email" style="display:none"></div>
+            </div>
+            <div class="help help-error" id="e-form" style="display:none"></div>
+            <button type="submit" id="btn-simpan" class="button primary-button full-width" style="cursor:pointer">Simpan
+                anggota</button>
+            <button type="button" id="btn-batal-edit" class="button secondary-button full-width"
+                style="cursor:pointer;display:none">Batal edit</button>
+        </form>
+    </div>
+</div>
 <?php
 EO::close('<script>
 (function () {
     const eventId = ' . json_encode($id) . ';
     const backUrl = ' . json_encode($backUrl) . ';
     const g = (i) => document.getElementById(i);
-    const keys = ["nama", "peran", "divisi", "wa", "surel"];
+    const keys = ["nama", "peran", "divisi", "wa", "email"];
     let editId = null;
     function clearErrors() {
-        ["nama", "peran", "wa", "surel", "form"].forEach((k) => { eoShowError(g("e-" + k), ""); if (g("f-" + k)) g("f-" + k).classList.remove("input-error"); });
+        ["nama", "peran", "wa", "email", "form"].forEach((k) => { eoShowError(g("e-" + k), ""); if (g("f-" + k)) g("f-" + k).classList.remove("input-error"); });
     }
     function resetForm() {
         editId = null;
@@ -115,7 +125,7 @@ EO::close('<script>
         g("f-peran").value = b.dataset.peran;
         g("f-divisi").value = b.dataset.divisi;
         g("f-wa").value = b.dataset.wa;
-        g("f-surel").value = b.dataset.surel;
+        g("f-email").value = b.dataset.email;
         g("form-title").textContent = "Edit anggota";
         g("btn-simpan").textContent = "Simpan perubahan";
         g("btn-batal-edit").style.display = "block";
@@ -149,10 +159,10 @@ EO::close('<script>
         if (!v("peran")) fail("peran", "Peran wajib diisi.");
         const digits = v("wa").replace(/\\D/g, "");
         if (v("wa") && (digits.length < 10 || digits.length > 14)) fail("wa", "Nomor WhatsApp tidak lengkap.");
-        if (v("surel") && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(v("surel"))) fail("surel", "Format surel tidak valid.");
+        if (v("email") && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(v("email"))) fail("email", "Format email tidak valid.");
         if (!ok) return;
         g("btn-simpan").disabled = true;
-        const payload = { nama_panitia: v("nama"), posisi_jabatan: v("peran"), divisi: v("divisi") || "Inti", kontak: v("wa"), surel: v("surel") };
+        const payload = { nama_panitia: v("nama"), posisi_jabatan: v("peran"), divisi: v("divisi") || "Inti", kontak: v("wa"), email: v("email") };
         const r = editId
             ? await eoApi("committee-update/" + editId, "PATCH", payload)
             : await eoApi("committee/" + eventId, "POST", payload);

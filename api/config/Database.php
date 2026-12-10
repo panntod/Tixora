@@ -21,34 +21,26 @@ try {
  * Urutan sumber konfigurasi (yang pertama ada yang dipakai):
  *   1. Environment variable: DATABASE_URL (format standar cloud/Render: postgres://user:pass@host:port/dbname)
  *   2. Environment variable: DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD, DB_SSLMODE
- *   3. File api/config/database.local.php (TIDAK di-commit, lihat .gitignore;
- *      contoh format ada di database.local.example.php)
- *   4. Nilai bawaan tanpa password (hanya cocok untuk server lokal yang memakai trust auth)
  */
-class Database {
+class Database
+{
     private static ?Database $instance = null;
     private ?PDO $connection = null;
 
-    private function __construct() {
+    private function __construct()
+    {
         $local = [];
-        $file = __DIR__ . '/database.local.php';
-        if (is_file($file)) {
-            $loaded = require $file;
-            if (is_array($loaded)) {
-                $local = $loaded;
-            }
-        }
 
         $databaseUrl = getenv('DATABASE_URL');
         $sslMode = getenv('DB_SSLMODE') ?: null;
 
         if (!empty($databaseUrl)) {
             $parts = parse_url($databaseUrl);
-            $host     = $parts['host'] ?? '127.0.0.1';
-            $port     = (string)($parts['port'] ?? '5432');
-            $dbName   = ltrim($parts['path'] ?? 'db_tixora', '/');
-            $username = isset($parts['user']) ? rawurldecode((string)$parts['user']) : 'postgres';
-            $password = isset($parts['pass']) ? rawurldecode((string)$parts['pass']) : '';
+            $host = $parts['host'] ?? '127.0.0.1';
+            $port = (string) ($parts['port'] ?? '5432');
+            $dbName = ltrim($parts['path'] ?? 'db_tixora', '/');
+            $username = isset($parts['user']) ? rawurldecode((string) $parts['user']) : 'postgres';
+            $password = isset($parts['pass']) ? rawurldecode((string) $parts['pass']) : '';
             if (!$sslMode && isset($parts['query'])) {
                 parse_str($parts['query'], $query);
                 if (!empty($query['sslmode'])) {
@@ -56,14 +48,14 @@ class Database {
                 }
             }
         } else {
-            $sslMode  = $sslMode ?: ($local['sslmode'] ?? null);
-            $host     = getenv('DB_HOST')     ?: ($local['host']     ?? '127.0.0.1');
-            $port     = getenv('DB_PORT')     ?: ($local['port']     ?? '5432');
-            $dbName   = getenv('DB_DATABASE') ?: ($local['database'] ?? 'db_tixora');
+            $sslMode = $sslMode ?: ($local['sslmode'] ?? null);
+            $host = getenv('DB_HOST') ?: ($local['host'] ?? '127.0.0.1');
+            $port = getenv('DB_PORT') ?: ($local['port'] ?? '5432');
+            $dbName = getenv('DB_DATABASE') ?: ($local['database'] ?? 'db_tixora');
             $username = getenv('DB_USERNAME') ?: ($local['username'] ?? 'postgres');
             $password = getenv('DB_PASSWORD');
             if ($password === false || $password === '') {
-                $password = (string)($local['password'] ?? '');
+                $password = (string) ($local['password'] ?? '');
             }
         }
 
@@ -74,10 +66,10 @@ class Database {
         }
 
         try {
-            if ($sslMode !== null && !in_array($sslMode, ['disable','allow','prefer','require','verify-ca','verify-full'], true)) {
+            if ($sslMode !== null && !in_array($sslMode, ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'], true)) {
                 throw new PDOException('Mode SSL database tidak valid.');
             }
-            if ($isNeon && !in_array($sslMode, ['require','verify-ca','verify-full'], true)) {
+            if ($isNeon && !in_array($sslMode, ['require', 'verify-ca', 'verify-full'], true)) {
                 throw new PDOException('Koneksi Neon harus menggunakan TLS.');
             }
             if (str_contains($host, ';') || str_contains($dbName, ';') || !ctype_digit($port)) {
@@ -114,22 +106,27 @@ class Database {
         }
     }
 
-    public static function getInstance(): Database {
+    public static function getInstance(): Database
+    {
         if (self::$instance === null) {
             self::$instance = new Database();
         }
         return self::$instance;
     }
 
-    public function getConnection(): PDO {
+    public function getConnection(): PDO
+    {
         return $this->connection;
     }
 
     // Mencegah kloning instance (Pola Singleton)
-    private function __clone() {}
+    private function __clone()
+    {
+    }
 
     // Mencegah unserialize instance
-    public function __wakeup() {
+    public function __wakeup()
+    {
         throw new Exception("Cannot unserialize singleton");
     }
 }

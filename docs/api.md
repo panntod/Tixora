@@ -93,7 +93,7 @@ Endpoint yang telah diberi pagination menambahkan `meta`:
 | PUT/PATCH | `/api/owner/update-event/{id}` | EVENT_OWNER | Field event yang diubah | Update event |
 | POST | `/api/owner/ticket-category/{id}` | EVENT_OWNER | `nama_kategori`, `harga`, `kuota`, `mulai_jual`, `berakhir`, `wajib_ktm` | Tambah kategori tiket |
 | POST | `/api/owner/rundown/{id}` | EVENT_OWNER | `waktu_mulai`, `waktu_selesai`, `judul_sesi`, `committee_id`, `pembicara`, `keterangan` | Tambah rundown; waktu harus valid dan tidak overlap |
-| POST | `/api/owner/committee/{id}` | EVENT_OWNER | `nama_panitia`, `posisi_jabatan`, `divisi`, `kontak`, `surel` | Tambah panitia |
+| POST | `/api/owner/committee/{id}` | EVENT_OWNER | `nama_panitia`, `posisi_jabatan`, `divisi`, `kontak`, `email` | Tambah panitia |
 | PATCH | `/api/owner/committee-update/{id}` | EVENT_OWNER | Field panitia di atas | Update panitia |
 | POST/DELETE | `/api/owner/committee-delete/{id}` | EVENT_OWNER | Path UUID | Hapus panitia; snapshot PIC rundown dipertahankan |
 | POST/DELETE | `/api/owner/delete-event/{id}` | EVENT_OWNER | Path UUID | Hapus draft event |

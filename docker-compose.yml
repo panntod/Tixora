@@ -20,8 +20,6 @@ services:
       - TIXORA_TRUSTED_PROXIES=${TIXORA_TRUSTED_PROXIES:-}
       - TIXORA_FORCE_HTTPS=${TIXORA_FORCE_HTTPS:-false}
       - TIXORA_PAYMENT_SANDBOX=${TIXORA_PAYMENT_SANDBOX:-false}
-    volumes:
-      - uploads_data:/var/www/html/api/public/uploads
 
 volumes:
   uploads_data:

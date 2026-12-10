@@ -132,9 +132,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ");
             $stmtLock->execute(['id' => $eventId]);
             $lockedEvent = $stmtLock->fetch();
-            if (!$lockedEvent
+            if (
+                !$lockedEvent
                 || $lockedEvent['status_verifikasi'] !== 'TERBIT'
-                || (int) $lockedEvent['pendaftaran_ditutup'] === 1) {
+                || (int) $lockedEvent['pendaftaran_ditutup'] === 1
+            ) {
                 throw new DomainException('Pendaftaran untuk acara ini sudah ditutup.');
             }
 
@@ -346,7 +348,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         style="background:#F8F8FC">
                                 </div>
                                 <div>
-                                    <label class="field-label">Surel</label>
+                                    <label class="field-label">Email</label>
                                     <input type="email" class="input"
                                         value="<?= htmlspecialchars($userData['email'] ?? '') ?>" readonly
                                         style="background:#F8F8FC">
@@ -383,11 +385,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             </div>
                         </div>
                         <?php if ($berbayar && !PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()): ?>
-                            <p class="help" style="margin-top:8px">Pembayaran online belum tersedia. Tiket berbayar belum dapat dipesan sampai payment gateway resmi diintegrasikan.</p>
+                            <p class="help" style="margin-top:8px">Pembayaran online belum tersedia. Tiket berbayar belum
+                                dapat dipesan sampai payment gateway resmi diintegrasikan.</p>
                         <?php elseif ($berbayar): ?>
                             <p class="help" style="margin-top:8px">Kursi Anda ditahan selama
                                 <?= PaymentHelper::PAYMENT_WINDOW_HOURS ?> jam. Pilih metode dan selesaikan pembayaran di
-                                langkah berikutnya; tiket QR aktif setelah pembayaran berhasil.</p>
+                                langkah berikutnya; tiket QR aktif setelah pembayaran berhasil.
+                            </p>
                         <?php else: ?>
                             <p class="help" style="margin-top:8px">E-Ticket QR Code resmi langsung diterbitkan setelah Anda
                                 menekan tombol di bawah.</p>
@@ -427,7 +431,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             class="poster-title poster-title-card"><?= htmlspecialchars(mb_strimwidth($event['judul_event'], 0, 24, '...')) ?></span>
                     </div>
                     <h3 class="tx-style-e9c0b256f0" style="margin-top:12px">
-                        <?= htmlspecialchars($event['judul_event']) ?></h3>
+                        <?= htmlspecialchars($event['judul_event']) ?>
+                    </h3>
                     <p class="slate tx-style-95668ca799">
                         <?= date('d M Y', strtotime($event['tanggal_mulai'])) ?> ·
                         <?= htmlspecialchars($event['nama_tempat']) ?>, <?= htmlspecialchars($event['kota']) ?>

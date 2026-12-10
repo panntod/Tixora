@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS committees (
     posisi_jabatan VARCHAR(100) NOT NULL,
     divisi VARCHAR(100), -- Inti, Acara, Humas, Konsumsi, dll
     kontak VARCHAR(50),
-    surel VARCHAR(255),
+    email VARCHAR(255),
     access_token VARCHAR(255) UNIQUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

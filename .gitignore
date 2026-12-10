@@ -3,9 +3,6 @@ api/config/database.local.php
 api/config/qr_secret.key
 .env
 
-# Uploads
-api/public/uploads/*
-!api/public/uploads/.gitkeep
 
 # System & Editor
 .DS_Store

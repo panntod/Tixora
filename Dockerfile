@@ -35,10 +35,6 @@ WORKDIR /var/www/html
 # Salin source code project
 COPY . /var/www/html
 
-# Folder upload + hak akses www-data
-RUN mkdir -p /var/www/html/api/public/uploads \
-    && chown -R www-data:www-data /var/www/html
-
 # Port default; Render/Back4App dapat menimpa lewat variabel $PORT
 EXPOSE 80
 

@@ -58,10 +58,6 @@ if [ "${AUTO_MIGRATE}" = "true" ] || [ "${AUTO_MIGRATE}" = "1" ]; then
     fi
 fi
 
-# Folder upload harus ada dan dapat ditulis web server.
-mkdir -p /var/www/html/api/public/uploads
-chown -R www-data:www-data /var/www/html/api/public/uploads || true
-
 echo "[TIXORA] Menjalankan web server pada port ${PORT}..."
 
 # Nonaktifkan MPM ganda yang disuntikkan oleh Railway
