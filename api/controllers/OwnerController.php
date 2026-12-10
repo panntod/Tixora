@@ -38,7 +38,7 @@ class OwnerController
         $isUuid = (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $eventId);
         if ($isUuid) {
             try {
-                $stmt = $this->db->prepare("SELECT 1 FROM events WHERE id = :id AND owner_id = :owner_id");
+                $stmt = $this->db->prepare("SELECT 1 FROM events WHERE id = :id AND owner_id = :owner_id AND deleted_at IS NULL");
                 $stmt->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
                 if ($stmt->fetchColumn()) {
                     return true;
@@ -58,19 +58,19 @@ class OwnerController
     public function getDashboardSummary(): void
     {
         try {
-            $stmtTotal = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id");
+            $stmtTotal = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL");
             $stmtTotal->execute(['owner_id' => $this->ownerId]);
             $totalAcara = (int) $stmtTotal->fetchColumn();
 
-            $stmtTerbit = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND status_verifikasi = 'TERBIT'");
+            $stmtTerbit = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'TERBIT'");
             $stmtTerbit->execute(['owner_id' => $this->ownerId]);
             $acaraTerbit = (int) $stmtTerbit->fetchColumn();
 
-            $stmtDraft = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND status_verifikasi = 'DRAF'");
+            $stmtDraft = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'DRAF'");
             $stmtDraft->execute(['owner_id' => $this->ownerId]);
             $draftCount = (int) $stmtDraft->fetchColumn();
 
-            $stmtPending = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
+            $stmtPending = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
             $stmtPending->execute(['owner_id' => $this->ownerId]);
             $pendingCount = (int) $stmtPending->fetchColumn();
 
@@ -79,7 +79,7 @@ class OwnerController
                 SELECT COUNT(t.id) as total_pendaftar 
                 FROM tickets t 
                 JOIN events e ON t.event_id = e.id 
-                WHERE e.owner_id = :owner_id AND t.status_tiket != 'BATAL'
+                WHERE e.owner_id = :owner_id AND e.deleted_at IS NULL AND t.status_tiket != 'BATAL'
             ");
             $stmtTickets->execute(['owner_id' => $this->ownerId]);
             $totalPendaftar = (int) $stmtTickets->fetchColumn();
@@ -87,7 +87,7 @@ class OwnerController
             // Acara mendatang (tanggal mulai > hari ini)
             $stmtUpcoming = $this->db->prepare("
                 SELECT * FROM events 
-                WHERE owner_id = :owner_id AND tanggal_mulai > CURRENT_TIMESTAMP 
+                WHERE owner_id = :owner_id AND deleted_at IS NULL AND tanggal_mulai > CURRENT_TIMESTAMP 
                 ORDER BY tanggal_mulai ASC LIMIT 5
             ");
             $stmtUpcoming->execute(['owner_id' => $this->ownerId]);
@@ -123,7 +123,7 @@ class OwnerController
             $search = trim((string) ($_GET['search'] ?? ''));
             $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
             $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
-            $where = ['e.owner_id = :owner_id'];
+            $where = ['e.owner_id = :owner_id AND e.deleted_at IS NULL'];
             $params = ['owner_id' => $this->ownerId];
 
             if ($status !== '' && $status !== 'SEMUA') {
@@ -248,9 +248,7 @@ class OwnerController
                 'data' => ['id' => $newId]
             ]);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menyimpan draf event. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -271,16 +269,13 @@ class OwnerController
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
         if (!is_array($input)) {
             http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Data acara tidak valid.']);
+            echo json_encode(['success'=>false,'message'=>'Data acara tidak valid.']);
             return;
         }
-        $locationChanged = (bool) array_intersect(['nama_tempat', 'namaTempat', 'kota', 'latitude', 'longitude'], array_keys($input));
-        if (array_key_exists('latitude', $input) || array_key_exists('longitude', $input)) {
-            try {
-                SpatialHelper::parseCoordinates($input['latitude'] ?? '', $input['longitude'] ?? '');
-            } catch (InvalidArgumentException $e) {
-                ApiResponse::error($e->getMessage(), 'INVALID_COORDINATES', null, 422);
-            }
+        $locationChanged = (bool) array_intersect(['nama_tempat','namaTempat','kota','latitude','longitude'],array_keys($input));
+        if (array_key_exists('latitude',$input) || array_key_exists('longitude',$input)) {
+            try { SpatialHelper::parseCoordinates($input['latitude'] ?? '',$input['longitude'] ?? ''); }
+            catch (InvalidArgumentException $e) { ApiResponse::error($e->getMessage(),'INVALID_COORDINATES',null,422); }
         }
 
         try {
@@ -354,7 +349,7 @@ class OwnerController
             }
 
             if ($locationChanged) {
-                EventLocationHelper::updateDraft($this->db, $eventId, $this->ownerId, $input, $input['location_revision'] ?? null, false, true);
+                EventLocationHelper::updateDraft($this->db,$eventId,$this->ownerId,$input,$input['location_revision'] ?? null,false,true);
             }
             $stmt = $this->db->prepare("
                 UPDATE events SET
@@ -381,25 +376,8 @@ class OwnerController
             ];
             $stmt->execute($updateParams);
             $changedFields = array_values(array_intersect(
-                [
-                    'judul_event',
-                    'judulEvent',
-                    'deskripsi',
-                    'kategori',
-                    'kuota',
-                    'tanggal_mulai',
-                    'tanggalMulai',
-                    'tanggal_selesai',
-                    'tanggalSelesai',
-                    'nama_tempat',
-                    'namaTempat',
-                    'kota',
-                    'banner_url',
-                    'bannerUrl',
-                    'posterUrl',
-                    'latitude',
-                    'longitude'
-                ],
+                ['judul_event', 'judulEvent', 'deskripsi', 'kategori', 'kuota', 'tanggal_mulai', 'tanggalMulai',
+                 'tanggal_selesai', 'tanggalSelesai', 'nama_tempat', 'namaTempat', 'kota', 'banner_url', 'bannerUrl', 'posterUrl', 'latitude', 'longitude'],
                 array_keys($input)
             ));
             EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'event.update', 'event', $eventId, [
@@ -410,11 +388,9 @@ class OwnerController
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Detail draf acara berhasil diperbarui.']);
         } catch (DomainException $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(422);
-            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            echo json_encode(['success'=>false,'message'=>$e->getMessage()]);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
@@ -481,7 +457,7 @@ class OwnerController
             // Serialize category quota allocation with event registrations.
             $eventStmt = $this->db->prepare("
                 SELECT kuota FROM events
-                WHERE id = :event_id AND owner_id = :owner_id
+                WHERE id = :event_id AND owner_id = :owner_id AND deleted_at IS NULL
                 FOR UPDATE
             ");
             $eventStmt->execute(['event_id' => $eventId, 'owner_id' => $this->ownerId]);
@@ -574,10 +550,8 @@ class OwnerController
         }
         $waktuMulai = $normalizedStart;
         $waktuSelesai = $normalizedEnd;
-        if (
-            strlen($pembicara) > 255 || strlen($keterangan) > 1000
-            || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $pembicara . $keterangan)
-        ) {
+        if (strlen($pembicara) > 255 || strlen($keterangan) > 1000
+            || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $pembicara . $keterangan)) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Nama pembicara atau keterangan terlalu panjang/tidak valid.']);
             return;
@@ -602,7 +576,7 @@ class OwnerController
 
         try {
             $this->db->beginTransaction();
-            $lockEvent = $this->db->prepare('SELECT id FROM events WHERE id = :id AND owner_id = :owner FOR UPDATE');
+            $lockEvent = $this->db->prepare('SELECT id FROM events WHERE id = :id AND owner_id = :owner AND deleted_at IS NULL FOR UPDATE');
             $lockEvent->execute(['id' => $eventId, 'owner' => $this->ownerId]);
             if (!$lockEvent->fetchColumn()) {
                 $this->db->rollBack();
@@ -637,18 +611,14 @@ class OwnerController
 
             $rundownId = (string) $stmt->fetchColumn();
             EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'rundown.create', 'rundown', $rundownId, [
-                'judul_sesi' => $judulSesi,
-                'waktu_mulai' => $waktuMulai,
-                'waktu_selesai' => $waktuSelesai,
+                'judul_sesi' => $judulSesi, 'waktu_mulai' => $waktuMulai, 'waktu_selesai' => $waktuSelesai,
                 'pic_nama' => $picNameSnapshot,
             ]);
             $this->db->commit();
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Sesi rundown berhasil ditambahkan.']);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             require_once __DIR__ . '/../helpers/AppLogger.php';
             AppLogger::error('event_rundown', 'create', $e, ['resource_id' => $eventId, 'actor_id' => $this->ownerId]);
@@ -669,20 +639,18 @@ class OwnerController
         $posisiJabatan = trim($input['posisi_jabatan'] ?? $input['posisiJabatan'] ?? $input['peran'] ?? '');
         $divisi = trim($input['divisi'] ?? 'Inti');
         $kontak = trim($input['kontak'] ?? $input['noWhatsApp'] ?? '');
-        $email = trim($input['email'] ?? '');
+        $surel = trim($input['surel'] ?? '');
 
-        if (
-            !EventOperationsHelper::validText($namaPanitia, 255)
+        if (!EventOperationsHelper::validText($namaPanitia, 255)
             || !EventOperationsHelper::validText($posisiJabatan, 100)
-            || !EventOperationsHelper::validText($divisi, 100)
-        ) {
+            || !EventOperationsHelper::validText($divisi, 100)) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Nama, posisi, dan divisi panitia wajib valid (maks. 255/100/100 karakter).']);
             return;
         }
-        if ($email !== '' && (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
+        if ($surel !== '' && (strlen($surel) > 255 || !filter_var($surel, FILTER_VALIDATE_EMAIL))) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Alamat email panitia tidak valid.']);
+            echo json_encode(['success' => false, 'message' => 'Alamat surel panitia tidak valid.']);
             return;
         }
         if (strlen($kontak) > 30 || preg_match('/[\x00-\x1F\x7F]/', $kontak)) {
@@ -695,36 +663,22 @@ class OwnerController
             $this->db->beginTransaction();
             $accessToken = bin2hex(random_bytes(16));
             $stmt = $this->db->prepare("
-                INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, email, access_token)
-                VALUES (:event_id, :nama_panitia, :posisi_jabatan, :divisi, :kontak, :email, :access_token)
+                INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, surel, access_token)
+                VALUES (:event_id, :nama_panitia, :posisi_jabatan, :divisi, :kontak, :surel, :access_token)
                 RETURNING id
             ");
             $stmt->execute([
-                'event_id' => $eventId,
-                'nama_panitia' => $namaPanitia,
-                'posisi_jabatan' => $posisiJabatan,
-                'divisi' => $divisi,
-                'kontak' => $kontak,
-                'email' => $email,
-                'access_token' => $accessToken
+                'event_id' => $eventId, 'nama_panitia' => $namaPanitia, 'posisi_jabatan' => $posisiJabatan,
+                'divisi' => $divisi, 'kontak' => $kontak, 'surel' => $surel, 'access_token' => $accessToken
             ]);
             $committeeId = (string) $stmt->fetchColumn();
-            EventAuditHelper::record(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                'committee.create',
-                'committee',
-                $committeeId,
-                ['nama_panitia' => $namaPanitia, 'posisi_jabatan' => $posisiJabatan, 'divisi' => $divisi]
-            );
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'committee.create', 'committee', $committeeId,
+                ['nama_panitia' => $namaPanitia, 'posisi_jabatan' => $posisiJabatan, 'divisi' => $divisi]);
             $this->db->commit();
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Anggota panitia berhasil ditambahkan.']);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah panitia. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -740,7 +694,7 @@ class OwnerController
         $stmt = $this->db->prepare("
             SELECT c.id FROM committees c
             JOIN events e ON e.id = c.event_id
-            WHERE c.id = :id AND e.owner_id = :owner_id
+            WHERE c.id = :id AND e.owner_id = :owner_id AND e.deleted_at IS NULL
         ");
         $stmt->execute(['id' => $committeeId, 'owner_id' => $this->ownerId]);
         $row = $stmt->fetch();
@@ -762,20 +716,18 @@ class OwnerController
         $posisi = trim($input['posisi_jabatan'] ?? $input['peran'] ?? '');
         $divisi = trim($input['divisi'] ?? 'Inti');
         $kontak = trim($input['kontak'] ?? '');
-        $email = trim($input['email'] ?? '');
+        $surel = trim($input['surel'] ?? '');
 
-        if (
-            !EventOperationsHelper::validText($nama, 255)
+        if (!EventOperationsHelper::validText($nama, 255)
             || !EventOperationsHelper::validText($posisi, 100)
-            || !EventOperationsHelper::validText($divisi, 100)
-        ) {
+            || !EventOperationsHelper::validText($divisi, 100)) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Nama, posisi, dan divisi panitia wajib valid (maks. 255/100/100 karakter).']);
             return;
         }
-        if ($email !== '' && (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
+        if ($surel !== '' && (strlen($surel) > 255 || !filter_var($surel, FILTER_VALIDATE_EMAIL))) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Alamat email panitia tidak valid.']);
+            echo json_encode(['success' => false, 'message' => 'Alamat surel panitia tidak valid.']);
             return;
         }
         if (strlen($kontak) > 30 || preg_match('/[\x00-\x1F\x7F]/', $kontak)) {
@@ -789,34 +741,21 @@ class OwnerController
             $this->db->prepare("
                 UPDATE committees
                 SET nama_panitia = :nama, posisi_jabatan = :posisi, divisi = :divisi,
-                    kontak = :kontak, email = :email, updated_at = CURRENT_TIMESTAMP
+                    kontak = :kontak, surel = :surel, updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id
             ")->execute([
-                        'nama' => $nama,
-                        'posisi' => $posisi,
-                        'divisi' => $divisi !== '' ? $divisi : 'Inti',
-                        'kontak' => $kontak,
-                        'email' => $email,
-                        'id' => $committeeId,
-                    ]);
+                'nama' => $nama, 'posisi' => $posisi, 'divisi' => $divisi !== '' ? $divisi : 'Inti',
+                'kontak' => $kontak, 'surel' => $surel, 'id' => $committeeId,
+            ]);
             $eventStmt = $this->db->prepare('SELECT event_id FROM committees WHERE id = :id');
             $eventStmt->execute(['id' => $committeeId]);
             $eventId = (string) $eventStmt->fetchColumn();
-            EventAuditHelper::record(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                'committee.update',
-                'committee',
-                $committeeId,
-                ['nama_panitia' => $nama, 'posisi_jabatan' => $posisi, 'divisi' => $divisi]
-            );
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'committee.update', 'committee', $committeeId,
+                ['nama_panitia' => $nama, 'posisi_jabatan' => $posisi, 'divisi' => $divisi]);
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Data anggota panitia diperbarui.']);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal memperbarui anggota panitia. Silakan coba lagi.']);
@@ -839,28 +778,14 @@ class OwnerController
             $find = $this->db->prepare('SELECT event_id, nama_panitia, posisi_jabatan FROM committees WHERE id = :id FOR UPDATE');
             $find->execute(['id' => $committeeId]);
             $member = $find->fetch(PDO::FETCH_ASSOC);
-            if (!$member) {
-                $this->db->rollBack();
-                http_response_code(404);
-                echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan.']);
-                return;
-            }
+            if (!$member) { $this->db->rollBack(); http_response_code(404); echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan.']); return; }
             $this->db->prepare('DELETE FROM committees WHERE id = :id')->execute(['id' => $committeeId]);
-            EventAuditHelper::record(
-                $this->db,
-                (string) $member['event_id'],
-                $this->ownerId,
-                'committee.delete',
-                'committee',
-                $committeeId,
-                ['nama_panitia' => $member['nama_panitia'], 'posisi_jabatan' => $member['posisi_jabatan']]
-            );
+            EventAuditHelper::record($this->db, (string) $member['event_id'], $this->ownerId, 'committee.delete', 'committee', $committeeId,
+                ['nama_panitia' => $member['nama_panitia'], 'posisi_jabatan' => $member['posisi_jabatan']]);
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Anggota panitia dihapus.']);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menghapus anggota panitia. Silakan coba lagi.']);
@@ -869,7 +794,7 @@ class OwnerController
 
     /**
      * Hapus acara berstatus DRAF (DELETE /api/owner/delete-event/{id}).
-     * Data turunan (tiket kategori, rundown, RAB, panitia, log) ikut terhapus lewat ON DELETE CASCADE.
+     * Soft delete: pertahankan data turunan dan audit historis.
      */
     public function deleteEventDraft(string $eventId): void
     {
@@ -878,8 +803,8 @@ class OwnerController
         }
         try {
             $stmt = $this->db->prepare("
-                DELETE FROM events
-                WHERE id = :id AND owner_id = :owner_id AND status_verifikasi = 'DRAF'
+                UPDATE events SET deleted_at=clock_timestamp(),updated_at=clock_timestamp()
+                WHERE id = :id AND owner_id = :owner_id AND status_verifikasi = 'DRAF' AND deleted_at IS NULL
             ");
             $stmt->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
             if ($stmt->rowCount() === 0) {
@@ -933,23 +858,14 @@ class OwnerController
                 'realisasi' => $realisasi
             ]);
             $rabId = (string) $stmt->fetchColumn();
-            EventAuditHelper::record(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                'rab.create',
-                'rab_detail',
-                $rabId,
-                ['kategori' => $kategori, 'rencana' => $rencana, 'realisasi' => $realisasi]
-            );
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'rab.create', 'rab_detail', $rabId,
+                ['kategori' => $kategori, 'rencana' => $rencana, 'realisasi' => $realisasi]);
             $this->db->commit();
 
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Item RAB berhasil ditambahkan.']);
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
             http_response_code(500);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah item RAB. Terjadi kesalahan pada server, silakan coba lagi.']);
@@ -962,7 +878,7 @@ class OwnerController
     public function getEventParticipants(string $eventId): void
     {
         try {
-            $stmtCheck = $this->db->prepare("SELECT id FROM events WHERE id = :event_id AND owner_id = :owner_id");
+            $stmtCheck = $this->db->prepare("SELECT id FROM events WHERE id = :event_id AND owner_id = :owner_id AND deleted_at IS NULL");
             $stmtCheck->execute(['event_id' => $eventId, 'owner_id' => $this->ownerId]);
             if (!$stmtCheck->fetch()) {
                 http_response_code(404);
@@ -1014,9 +930,9 @@ class OwnerController
 
             // Initial ownership lookup without a row lock.
             $stmtCheck = $this->db->prepare("
-                SELECT t.id FROM tickets t
+                SELECT e.id FROM tickets t
                 JOIN events e ON t.event_id = e.id
-                WHERE t.id = :ticket_id AND e.owner_id = :owner_id
+                WHERE t.id = :ticket_id AND e.owner_id = :owner_id AND e.deleted_at IS NULL AND t.deleted_at IS NULL FOR UPDATE OF e
             ");
             $stmtCheck->execute(['ticket_id' => $ticketId, 'owner_id' => $this->ownerId]);
             if (!$stmtCheck->fetchColumn()) {
@@ -1067,7 +983,7 @@ class OwnerController
             if ($pendingPaymentId) {
                 $this->db->prepare("
                     UPDATE payments
-                    SET status = CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 'KEDALUWARSA' ELSE 'DIBATALKAN' END,
+                    SET status = CASE WHEN batas_waktu <= clock_timestamp()::timestamp THEN 'KEDALUWARSA' ELSE 'DIBATALKAN' END,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = :id AND status = 'MENUNGGU'
                 ")->execute(['id' => $pendingPaymentId]);
@@ -1105,7 +1021,7 @@ class OwnerController
         try {
             require_once __DIR__ . '/../helpers/EventHelper.php';
             $this->db->beginTransaction();
-            $eventStmt = $this->db->prepare('SELECT * FROM events WHERE id = :id AND owner_id = :owner FOR UPDATE');
+            $eventStmt = $this->db->prepare('SELECT * FROM events WHERE id = :id AND owner_id = :owner AND deleted_at IS NULL FOR UPDATE');
             $eventStmt->execute(['id' => $eventId, 'owner' => $this->ownerId]);
             $event = $eventStmt->fetch(PDO::FETCH_ASSOC);
             if (!$event) {
@@ -1121,11 +1037,7 @@ class OwnerController
             }
 
             EventWorkflowHelper::transition(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                AuthHelper::ROLE_EVENT_OWNER,
-                'MENUNGGU_TINJAUAN'
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'MENUNGGU_TINJAUAN'
             );
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Acara berhasil diajukan kepada Admin untuk ditinjau.']);
@@ -1158,11 +1070,7 @@ class OwnerController
 
         try {
             EventWorkflowHelper::transition(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                AuthHelper::ROLE_EVENT_OWNER,
-                'DRAF'
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'DRAF'
             );
             echo json_encode(['success' => true, 'message' => 'Pengajuan acara berhasil ditarik kembali ke draf.']);
         } catch (EventWorkflowException $e) {
@@ -1187,7 +1095,7 @@ class OwnerController
         }
 
         try {
-            $check = $this->db->prepare('SELECT status_verifikasi FROM events WHERE id = :id AND owner_id = :owner');
+            $check = $this->db->prepare('SELECT status_verifikasi FROM events WHERE id = :id AND owner_id = :owner AND deleted_at IS NULL');
             $check->execute(['id' => $eventId, 'owner' => $this->ownerId]);
             $status = $check->fetchColumn();
             if ($status === false) {
@@ -1199,11 +1107,7 @@ class OwnerController
             }
 
             EventWorkflowHelper::transition(
-                $this->db,
-                $eventId,
-                $this->ownerId,
-                AuthHelper::ROLE_EVENT_OWNER,
-                'TERBIT'
+                $this->db, $eventId, $this->ownerId, AuthHelper::ROLE_EVENT_OWNER, 'TERBIT'
             );
             echo json_encode(['success' => true, 'message' => 'Acara berhasil dipublikasikan.']);
         } catch (EventWorkflowException $e) {
@@ -1255,7 +1159,7 @@ class OwnerController
     public function getEventSummaryDetail(string $eventId): void
     {
         try {
-            $stmtCheck = $this->db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner_id");
+            $stmtCheck = $this->db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner_id AND deleted_at IS NULL");
             $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
             $event = $stmtCheck->fetch();
 
@@ -1429,7 +1333,7 @@ class OwnerController
     public function getEventAnalytics(string $eventId): void
     {
         try {
-            $stmtCheck = $this->db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner_id");
+            $stmtCheck = $this->db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner_id AND deleted_at IS NULL");
             $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
             $event = $stmtCheck->fetch();
 

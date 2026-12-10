@@ -39,11 +39,8 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 */
 
-require_once __DIR__ . '/api/helpers/EnvHelper.php';
-EnvHelper::load();
-
-// Zona waktu aplikasi (WIB), tidak bergantung pada pengaturan php.ini server hosting.
-date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Asia/Jakarta');
+require_once __DIR__ . '/api/helpers/ConfigHelper.php';
+ConfigHelper::bootWeb();
 
 define('ROOT_DIR', __DIR__);
 define('PAGES_DIR', ROOT_DIR . '/pages/');
@@ -149,6 +146,7 @@ $requestPath = rawurldecode(
     $requestPath ?: '/'
 );
 
+// Hilangkan base URL aplikasi.
 if (
     BASE_URL !== '' &&
     (
@@ -167,6 +165,7 @@ if (
 
 $path = trim($requestPath, '/');
 
+// Mendukung akses melalui /index.php.
 $path = preg_replace(
     '#^index\.php(?:/|$)#',
     '',
@@ -183,6 +182,10 @@ if (
     http_response_code(400);
     exit('400 - Bad Request');
 }
+
+// Normalisasi trailing slash sudah dilakukan oleh trim().
+// Query parameter tetap tersedia melalui $_GET.
+
 
 /*
 |--------------------------------------------------------------------------
@@ -249,6 +252,7 @@ if (isset($staticMimeTypes[$extension])) {
             $staticMimeTypes[$extension]
         );
 
+        // Jangan simpan CSS/JS di cache browser agar perubahan langsung terlihat
         if (in_array($extension, ['css', 'js'], true)) {
             header('Cache-Control: no-cache, must-revalidate');
         }
@@ -342,15 +346,17 @@ $routes = [
     // Authentication
     'login' => 'user/login.php',
     'register' => 'user/register.php',
+
+    // Pengajuan akun Event Owner: akun langsung dibuat dan otomatis login
     'ajukan-akun' => 'user/ajukan-akun.php',
     'pendaftaran' => 'user/pendaftaran.php',
 
     // Password Recovery
     'lupa-kata-sandi' =>
-        'user/lupa-kata-sandi.php',
+        'user/lupa-kata-sandi/index.php',
 
     'lupa-kata-sandi/terkirim' =>
-        'user/lupa-kata-sandi-terkirim.php',
+        'user/lupa-kata-sandi/terkirim/index.php',
 
     'atur-ulang-kata-sandi' =>
         'user/atur-ulang-kata-sandi.php',
@@ -376,6 +382,8 @@ $routes = [
 
     'tiket-digital' =>
         'user/tiket-digital.php',
+
+    // E-ticket publik (tujuan QR Code, tanpa login, wajib tanda tangan valid)
     'e-ticket' =>
         'user/e-ticket.php',
 
@@ -403,42 +411,62 @@ $routes = [
     // Event Management
     'event-owner/acara-saya' =>
         'event-owner/acara-saya.php',
+
     'event-owner/edit-informasi' =>
         'event-owner/edit-informasi.php',
 
     // Create Event
     'event-owner/buat-acara' =>
         'event-owner/buat-acara/index.php',
+
+    // Wizard buat acara: langkah 2-4 (langkah 1 = route di atas)
     'event-owner/buat-acara/tiket' =>
         'event-owner/buat-acara/buat-acara-tiket.php',
+
     'event-owner/buat-acara/rundown' =>
         'event-owner/buat-acara/buat-acara-rundown.php',
+
     'event-owner/buat-acara/tinjau' =>
         'event-owner/buat-acara/buat-acara-tinjau.php',
 
     // Event Operations
     'event-owner/rundown' =>
         'event-owner/rundown.php',
+
     'event-owner/tiket' =>
         'event-owner/tiket.php',
+
     'event-owner/peserta' =>
         'event-owner/peserta.php',
+
+    // Scan tiket: EO memvalidasi kehadiran peserta (scan QR e-ticket)
     'event-owner/scan-tiket' =>
         'event-owner/scan-tiket.php',
+
     'event-owner/panitia' =>
         'event-owner/panitia.php',
+
     'event-owner/rab' =>
         'event-owner/rab.php',
+
+    // Submission & Publication
     'event-owner/pengajuan' =>
         'event-owner/pengajuan.php',
+
+    // Pengaturan acara (publikasi, batalkan, hapus draf) & pengaturan akun Event Owner
     'event-owner/pengaturan-acara' =>
         'event-owner/pengaturan-acara.php',
+
     'event-owner/pengaturan' =>
         'event-owner/pengaturan.php',
+
+    // Analytics
     'event-owner/analitik' =>
         'event-owner/analitik.php',
+
     'event-owner/ringkasan' =>
         'event-owner/ringkasan.php',
+
 
     /*
     |--------------------------------------------------------------------------
@@ -449,26 +477,43 @@ $routes = [
     // Dashboard
     'admin' =>
         'admin/index.php',
+
+    // Event Moderation
     'admin/pengajuan-lokasi' =>
         'admin/pengajuan-lokasi.php',
+
     'admin/antrean-acara' =>
         'admin/antrean-acara.php',
+
     'admin/tinjauan-acara' =>
         'admin/tinjauan-acara.php',
+
+    // Moderation Results
+    // -
+
+    // User Management
     'admin/pengguna' =>
         'admin/pengguna.php',
+
     'admin/detail-pengguna' =>
         'admin/detail-pengguna.php',
+
     'admin/penyelenggara' =>
         'admin/penyelenggara.php',
+
+    // Communication
     'admin/notifikasi' =>
         'admin/notifikasi.php',
     'admin/permohonan-akun' =>
         'admin/permohonan-akun.php',
+
+    // Reports
     'admin/laporan' =>
         'admin/laporan.php',
+
     'admin/sebaran-spasial' =>
         'admin/sebaran-spasial.php',
+
 ];
 
 
@@ -478,6 +523,7 @@ $routes = [
 |--------------------------------------------------------------------------
 */
 
+// Redirect legacy /masuk → /login
 if ($path === 'masuk') {
     header('Location: ' . BASE_URL . '/login', true, 301);
     exit;

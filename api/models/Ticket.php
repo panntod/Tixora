@@ -22,7 +22,7 @@ class Ticket {
             FROM tickets t
             JOIN users u ON t.user_id = u.id
             JOIN events e ON t.event_id = e.id
-            WHERE t.kode_tiket = :code
+            WHERE t.kode_tiket = :code AND t.deleted_at IS NULL AND e.deleted_at IS NULL
             LIMIT 1
         ");
         $stmt->execute([':code' => $code]);
@@ -38,8 +38,10 @@ class Ticket {
     public function markAsPresent(string $ticketId): bool {
         $stmt = $this->db->prepare("
             UPDATE tickets
-            SET status_kehadiran = TRUE, status_tiket = 'SUDAH_PAKAI', updated_at = NOW()
+            SET status_kehadiran = TRUE, status_tiket = 'SUDAH_PAKAI', updated_at = clock_timestamp()
             WHERE id = :id AND status_tiket = 'AKTIF' AND status_kehadiran = FALSE AND deleted_at IS NULL
+              AND EXISTS (SELECT 1 FROM events e WHERE e.id=tickets.event_id AND e.deleted_at IS NULL AND e.status_verifikasi='TERBIT'
+                 AND clock_timestamp()::timestamp >= e.tanggal_mulai - interval '60 minutes' AND clock_timestamp()::timestamp < e.tanggal_selesai)
         ");
         $stmt->execute([':id' => $ticketId]);
         return $stmt->rowCount() === 1;

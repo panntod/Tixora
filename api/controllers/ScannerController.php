@@ -152,7 +152,7 @@ class ScannerController
             }
 
             // 4. Tiket yang sudah dipakai (single-use)
-            if ((bool) $ticket['status_kehadiran'] === true || $ticket['status_tiket'] === 'SUDAH_PAKAI') {
+            if (AuthHelper::isDatabaseBooleanTrue($ticket['status_kehadiran']) || $ticket['status_tiket'] === 'SUDAH_PAKAI') {
                 $this->fail(
                     409,
                     'SUDAH_DIGUNAKAN',
@@ -210,6 +210,14 @@ class ScannerController
                 $this->fail(403, 'BUKAN_ACARA_ANDA', 'Tiket ini bukan milik acara Anda.', $this->attendeeData($ticket));
                 return;
             }
+            $window=$this->db->prepare("SELECT CASE WHEN clock_timestamp()::timestamp >= tanggal_mulai - interval '60 minutes'
+                AND clock_timestamp()::timestamp < tanggal_selesai THEN 1 ELSE 0 END FROM events WHERE id=:id");
+            $window->execute(['id'=>$ticket['event_id']]);
+            if ((int)$window->fetchColumn()!==1) {
+                $this->db->rollBack();
+                $this->fail(409,'DI_LUAR_JADWAL','Check-in dibuka 60 menit sebelum acara dimulai dan ditutup saat acara berakhir.');
+                return;
+            }
             if (!$this->ticketModel->markAsPresent($ticket['id'])) {
                 $this->db->rollBack();
                 $this->fail(409, 'BARU_DIGUNAKAN', 'PERINGATAN: Tiket ini baru saja digunakan oleh pemindaian lain.', $this->attendeeData($ticket));
@@ -217,8 +225,8 @@ class ScannerController
             }
 
             $this->db->prepare(
-                'INSERT INTO ticket_checkin_logs (ticket_id, event_id, participant_id, scanned_by)
-                 VALUES (:ticket, :event, :participant, :scanner)'
+                'INSERT INTO ticket_checkin_logs (ticket_id, event_id, participant_id, scanned_by, checked_in_at)
+                 VALUES (:ticket, :event, :participant, :scanner, clock_timestamp()::timestamp)'
             )->execute([
                 'ticket' => $ticket['id'],
                 'event' => $ticket['event_id'],

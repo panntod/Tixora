@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
+require_once __DIR__ . '/../helpers/PaymentHelper.php';
 require_once __DIR__ . '/../domain/statuses/EventStatus.php';
 
 /**
@@ -34,7 +35,7 @@ class UserController
             $sortBy = (string) ($_GET['sortBy'] ?? 'terbaru');
             $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
             $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 24)));
-            $where = ["e.status_verifikasi = 'TERBIT'"];
+            $where = ["e.status_verifikasi = 'TERBIT' AND e.deleted_at IS NULL"];
             $params = [];
             if ($kategori !== '' && strtolower($kategori) !== 'semua') {
                 $where[] = 'e.kategori ILIKE :kategori';
@@ -57,8 +58,8 @@ class UserController
 
             $sql = "SELECT e.*, u.nama AS owner_nama, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
                 FROM events e JOIN users u ON e.owner_id = u.id
-                LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                           WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+                LEFT JOIN (SELECT t.event_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                   WHERE " . PaymentHelper::OCCUPIED_SQL . " GROUP BY t.event_id) tc ON tc.event_id = e.id
                 {$whereSql} ORDER BY {$order} LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
             $stmt->execute($params);
@@ -87,7 +88,7 @@ class UserController
                 SELECT e.*, u.nama as owner_nama, u.email as owner_email 
                 FROM events e
                 JOIN users u ON e.owner_id = u.id
-                WHERE e.id = :id AND e.status_verifikasi = 'TERBIT'
+                WHERE e.id = :id AND e.status_verifikasi = 'TERBIT' AND e.deleted_at IS NULL
             ");
             $stmt->execute(['id' => $eventId]);
             $event = $stmt->fetch();
@@ -122,8 +123,8 @@ class UserController
 
             // Hitung sisa kuota total
             $stmtCount = $this->db->prepare("
-                SELECT COUNT(*) FROM tickets 
-                WHERE event_id = :event_id AND status_tiket != 'BATAL'
+                SELECT COUNT(*) FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                WHERE t.event_id=:event_id AND " . PaymentHelper::OCCUPIED_SQL . "
             ");
             $stmtCount->execute(['event_id' => $eventId]);
             $totalTerdaftar = (int) $stmtCount->fetchColumn();
@@ -190,19 +191,23 @@ class UserController
 
         try {
             EventHelper::ensureSchema($this->db);
-            PaymentHelper::expireOverdue($this->db);
 
             $this->db->beginTransaction();
 
             // 1. Kunci baris event untuk mencegah race condition (kuota penuh bersamaan)
             $stmtEvent = $this->db->prepare("
-                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
-                       CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
+                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai
                 FROM events
                 WHERE id = :event_id AND deleted_at IS NULL FOR UPDATE
             ");
             $stmtEvent->execute(['event_id' => $eventId]);
             $event = $stmtEvent->fetch();
+            if ($event) {
+                $clock=$this->db->prepare('SELECT CASE WHEN tanggal_mulai<=clock_timestamp()::timestamp OR tanggal_selesai<=clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
+                $clock->execute(['id'=>$eventId]);
+                $event['pendaftaran_ditutup']=(int)$clock->fetchColumn();
+            }
+
 
             if (!$event || !in_array($event['status_verifikasi'], self::OPEN_STATUSES, true)) {
                 throw new DomainException('Event tidak ditemukan atau belum disetujui/terbit oleh Admin.');
@@ -210,6 +215,8 @@ class UserController
             if ($event['pendaftaran_ditutup']) {
                 throw new DomainException('Pendaftaran untuk acara ini sudah ditutup karena acara telah dimulai atau berakhir.');
             }
+
+            PaymentHelper::expireEventLocked($this->db,$eventId);
 
             // 2. Kuota total event (semua tiket selain BATAL, termasuk yang sudah check-in)
             $stmtCount = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id AND status_tiket != 'BATAL'");
@@ -256,7 +263,7 @@ class UserController
                 }
                 // Gunakan tanggal server PostgreSQL (timezone sesi APP_TIMEZONE),
                 // bukan jam browser atau timezone default PHP CLI.
-                $today = (string) $this->db->query('SELECT CURRENT_DATE')->fetchColumn();
+                $today = (string) $this->db->query('SELECT clock_timestamp()::date')->fetchColumn();
                 if (!empty($cat['mulai_dijual']) && $today < (string) $cat['mulai_dijual']) {
                     throw new DomainException('Penjualan kategori tiket ini belum dibuka.');
                 }
@@ -298,6 +305,8 @@ class UserController
                 }
             }
 
+            $clock->execute(['id'=>$eventId]);
+            if ((int)$clock->fetchColumn()===1) throw new DomainException('Pendaftaran sudah ditutup.');
             // 7. Simpan pendaftaran tiket
             $this->db->prepare("
                 INSERT INTO tickets (event_id, ticket_category_id, user_id, kode_tiket, jenis_tiket, status_tiket, status_kehadiran)
@@ -430,9 +439,9 @@ class UserController
             echo json_encode(['success' => false, 'message' => 'Kata sandi lama wajib diisi.']);
             return;
         }
-        if (strlen($kataSandiBaru) < 8) {
+        if (strlen($kataSandiBaru) < 8 || strlen($kataSandiBaru) > 72 || str_contains($kataSandiBaru,"\0")) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Kata sandi baru minimal harus 8 karakter.']);
+            echo json_encode(['success' => false, 'message' => 'Kata sandi baru wajib 8–72 byte.']);
             return;
         }
 
@@ -448,8 +457,9 @@ class UserController
             }
 
             $hashedPassword = password_hash($kataSandiBaru, PASSWORD_BCRYPT);
-            $stmt = $this->db->prepare("UPDATE users SET password = :password, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
-            $stmt->execute(['password' => $hashedPassword, 'id' => $userId]);
+            if (!AuthHelper::changePassword($this->db,$userId,(string)$hashLama,$hashedPassword)) {
+                http_response_code(409); echo json_encode(['success'=>false,'message'=>'Kata sandi telah berubah. Login kembali.']); return;
+            }
 
             echo json_encode([
                 'success' => true,

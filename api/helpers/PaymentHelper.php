@@ -11,68 +11,30 @@ declare(strict_types=1);
  * Tiket yang menunggu pembayaran tetap menahan kursi (kuota menghitung semua status selain BATAL),
  * sehingga tiket yang kedaluwarsa dijadikan BATAL agar kursinya kembali tersedia.
  *
- * Simulasi hanya tersedia pada environment development/testing yang diaktifkan secara eksplisit.
+ * Simulasi hanya tersedia pada environment nonproduction yang diaktifkan secara eksplisit.
  * Belum ada payment gateway sungguhan; markPaid() hanya menerima simulasi lokal dan menolak
  * pemanggilan pada production. Integrasi gateway kelak harus memakai adapter/webhook terverifikasi
  * tersendiri, bukan memanggil jalur simulasi ini.
  */
+require_once __DIR__ . "/ConfigHelper.php";
+
 class PaymentHelper
 {
     /**
-     * Mode simulasi hanya boleh aktif bila environment secara eksplisit development/test
+     * Mode simulasi hanya boleh aktif bila environment secara eksplisit nonproduction
      * DAN TIXORA_PAYMENT_SANDBOX=true. Environment yang tidak dikenal/default dianggap production.
      */
 
     public static function isProduction(): bool
     {
-        // Sandbox hanya boleh digunakan pada environment
-        // yang secara eksplisit diizinkan.
-        $allowedEnvironments = [
-            'local',
-            'development',
-            'dev',
-            'testing',
-            'test',
-            'staging',
-        ];
-
-        $configuredEnvironments = [];
-
-        foreach ([getenv('TIXORA_ENV'), getenv('APP_ENV')] as $value) {
-            if ($value === false || trim($value) === '') {
-                continue;
-            }
-
-            $environment = strtolower(trim($value));
-            $configuredEnvironments[] = $environment;
-
-            // Jika salah satu environment tidak dikenal atau production,
-            // aplikasi tetap dianggap production.
-            if (!in_array($environment, $allowedEnvironments, true)) {
-                return true;
-            }
-        }
-
-        // Environment yang tidak dikonfigurasi dianggap production.
-        if ($configuredEnvironments === []) {
-            return true;
-        }
-
-        // Environment staging boleh menggunakan HTTPS.
-        // HTTPS tidak otomatis mematikan sandbox jika environment
-        // sudah dinyatakan secara eksplisit sebagai staging.
-        return false;
+        try { return ConfigHelper::environment() === 'production'; }
+        catch (Throwable $e) { return true; }
     }
 
     public static function isSandbox(): bool
     {
-        if (self::isProduction()) {
-            return false;
-        }
-
-        $value = getenv('TIXORA_PAYMENT_SANDBOX');
-        return $value !== false
-            && in_array(strtolower(trim($value)), ['true', '1', 'yes', 'on'], true);
+        try { return ConfigHelper::sandbox(); }
+        catch (Throwable $e) { return false; }
     }
 
     /**
@@ -118,24 +80,89 @@ class PaymentHelper
      * Kedaluwarsakan pesanan yang melewati batas waktu dan lepaskan kursinya.
      * Dipanggil di halaman yang menampilkan kuota atau status pembayaran.
      */
-    public static function expireOverdue(PDO $db): void
+    public static function expireOverdue(PDO $db, int $limit=20): int
     {
-        $db->exec("
-            WITH expired AS (
-                UPDATE payments p
-                SET status = 'KEDALUWARSA', updated_at = CURRENT_TIMESTAMP
-                FROM tickets t
-                WHERE t.id = p.ticket_id
-                  AND p.status = 'MENUNGGU'
-                  AND p.batas_waktu < CURRENT_TIMESTAMP
-                  AND t.status_tiket = 'MENUNGGU_PEMBAYARAN'
-                RETURNING p.ticket_id
-            )
-            UPDATE tickets t
-            SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
-            WHERE t.id IN (SELECT ticket_id FROM expired)
-              AND t.status_tiket = 'MENUNGGU_PEMBAYARAN'
-        ");
+        if ($db->inTransaction()) throw new LogicException('Expiry batch membutuhkan transaksi sendiri.');
+        $limit=max(1,min(500,$limit));
+        // Only candidates; each event is locked first and rechecked in its own transaction.
+        $ids=$db->query("SELECT t.event_id FROM payments p JOIN tickets t ON t.id=p.ticket_id JOIN events e ON e.id=t.event_id
+          WHERE p.status='MENUNGGU' AND t.status_tiket='MENUNGGU_PEMBAYARAN'
+            AND LEAST(p.batas_waktu,e.tanggal_mulai)<=clock_timestamp()::timestamp
+          GROUP BY t.event_id ORDER BY MIN(LEAST(p.batas_waktu,e.tanggal_mulai)),t.event_id LIMIT $limit")->fetchAll(PDO::FETCH_COLUMN);
+        $count=0;
+        foreach($ids as $id) {
+            if ($count >= $limit) break;
+            $db->beginTransaction();
+            try {
+                $lock=$db->prepare('SELECT id FROM events WHERE id=:id FOR UPDATE SKIP LOCKED');
+                $lock->execute(['id'=>$id]);
+                if ($lock->fetchColumn()) $count+=self::expireEventLocked($db,(string)$id,$limit-$count);
+                $db->commit();
+            } catch(Throwable $e) { if($db->inTransaction()) $db->rollBack(); throw $e; }
+        }
+        return $count;
+    }
+
+    /** Read-only seat predicate for public counts (alias t=tickets, ev=events, p=payments). */
+    public const OCCUPIED_SQL = "(t.status_tiket IN ('AKTIF','SUDAH_PAKAI') OR (t.status_tiket='MENUNGGU_PEMBAYARAN' AND p.status='MENUNGGU' AND LEAST(p.batas_waktu,ev.tanggal_mulai)>clock_timestamp()::timestamp))";
+
+    public static function expireForOrder(PDO $db,string $orderId,string $userId): void
+    {
+        $db->beginTransaction();
+        try {
+            $event=self::lockOrderEvent($db,$orderId,$userId);
+            if ($event) self::expireEventLocked($db,(string)$event['id'],1,$orderId);
+            $db->commit();
+        } catch(Throwable $e) {if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    /** Caller MUST hold event row lock, transaction order event -> payment -> ticket. */
+    public static function expireEventLocked(PDO $db,string $eventId, ?int $limit=null, ?string $orderId=null): int
+    {
+        if (!$db->inTransaction()) throw new LogicException('Expiry membutuhkan transaksi.');
+        $cap=$limit===null?'':' LIMIT '.max(1,min(500,$limit));
+        $filter=$orderId===null?'':' AND p.order_id=:order';
+        $stmt=$db->prepare("SELECT p.id FROM payments p JOIN tickets t ON t.id=p.ticket_id JOIN events e ON e.id=t.event_id
+          WHERE e.id=:event AND p.status='MENUNGGU' AND t.status_tiket='MENUNGGU_PEMBAYARAN'
+            AND LEAST(p.batas_waktu,e.tanggal_mulai)<=clock_timestamp()::timestamp
+           $filter ORDER BY p.id $cap FOR UPDATE OF p");
+        $params=['event'=>$eventId]; if($orderId!==null)$params['order']=$orderId;
+        $stmt->execute($params);
+        $ids=$stmt->fetchAll(PDO::FETCH_COLUMN);
+        $pay=$db->prepare("UPDATE payments SET status='KEDALUWARSA',updated_at=clock_timestamp() WHERE id=:id AND status='MENUNGGU' RETURNING ticket_id");
+        $ticket=$db->prepare("UPDATE tickets SET status_tiket='BATAL',updated_at=clock_timestamp() WHERE id=:id AND status_tiket='MENUNGGU_PEMBAYARAN'");
+        $count=0;
+        foreach($ids as $id) {
+            $pay->execute(['id'=>$id]); $tid=$pay->fetchColumn();
+            if (!$tid) continue;
+            $ticket->execute(['id'=>$tid]);
+            if ($ticket->rowCount()!==1) throw new RuntimeException('Status reservasi tidak konsisten.');
+            $count++;
+        }
+        return $count;
+    }
+
+    /** Lock official event before payment/ticket for settlement, method selection and cancellation. */
+    private static function lockOrderEvent(PDO $db,string $orderId,string $userId): ?array
+    {
+        $stmt=$db->prepare('SELECT e.id,e.status_verifikasi,e.deleted_at,e.tanggal_mulai FROM events e JOIN tickets t ON t.event_id=e.id JOIN payments p ON p.ticket_id=t.id WHERE p.order_id=:order AND p.user_id=:uid FOR UPDATE OF e');
+        $stmt->execute(['order'=>$orderId,'uid'=>$userId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    public static function chooseMethod(PDO $db,string $orderId,string $userId,string $method): bool
+    {
+        if (!self::isSandbox() || !isset(self::METHODS[$method])) return false;
+        $db->beginTransaction();
+        try {
+            $event=self::lockOrderEvent($db,$orderId,$userId);
+            if (!$event || $event['deleted_at']!==null || $event['status_verifikasi']!=='TERBIT') { $db->rollBack(); return false; }
+            $stmt=$db->prepare("UPDATE payments p SET metode=:method,kode_pembayaran=:code,updated_at=clock_timestamp()
+              FROM tickets t,events e WHERE p.ticket_id=t.id AND t.event_id=e.id AND t.deleted_at IS NULL
+              AND t.status_tiket='MENUNGGU_PEMBAYARAN' AND p.status='MENUNGGU' AND p.order_id=:order AND p.user_id=:uid
+              AND LEAST(p.batas_waktu,e.tanggal_mulai)>clock_timestamp()::timestamp");
+            $stmt->execute(['method'=>$method,'code'=>self::generatePaymentCode($method),'order'=>$orderId,'uid'=>$userId]);
+            $ok=$stmt->rowCount()===1; $db->commit(); return $ok;
+        } catch(Throwable $e) { if($db->inTransaction()) $db->rollBack(); throw $e; }
     }
 
     public static function generateOrderId(): string
@@ -158,7 +185,7 @@ class PaymentHelper
     {
         $stmt = $db->prepare("
             SELECT p.*,
-                   EXTRACT(EPOCH FROM (p.batas_waktu - CURRENT_TIMESTAMP))::int AS sisa_detik,
+                   EXTRACT(EPOCH FROM (LEAST(p.batas_waktu,e.tanggal_mulai) - clock_timestamp()::timestamp))::int AS sisa_detik,
                    t.kode_tiket, t.jenis_tiket, t.status_tiket, t.event_id,
                    e.judul_event, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota,
                    u.nama AS user_nama, u.email AS user_email
@@ -199,8 +226,10 @@ class PaymentHelper
 
         $db->beginTransaction();
         try {
+            $event=self::lockOrderEvent($db,$orderId,$userId);
+            if (!$event) { $db->rollBack(); return 'NOT_FOUND'; }
             $stmt = $db->prepare("
-                SELECT id, ticket_id, status, metode, CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS lewat
+                SELECT id, ticket_id, status, metode, batas_waktu
                 FROM payments
                 WHERE order_id = :order_id AND user_id = :user_id
                 FOR UPDATE
@@ -213,19 +242,23 @@ class PaymentHelper
                 return 'NOT_FOUND';
             }
 
-            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id FOR UPDATE");
+            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id AND deleted_at IS NULL FOR UPDATE");
             $ticketStmt->execute(['id' => $payment['ticket_id']]);
             $ticketStatus = $ticketStmt->fetchColumn();
 
             if ($payment['status'] === 'BERHASIL') {
                 $db->commit();
-                return in_array($ticketStatus, ['AKTIF', 'SUDAH_PAKAI'], true) ? 'PAID' : 'INCONSISTENT';
+                return in_array($ticketStatus, ['AKTIF', 'SUDAH_PAKAI'], true) ? 'PAID' : ($ticketStatus==='BATAL'?'CANCELLED':'INCONSISTENT');
             }
             if ($payment['status'] === 'DIBATALKAN') {
                 $db->rollBack();
                 return $ticketStatus === 'BATAL' ? 'CANCELLED' : 'INCONSISTENT';
             }
-            if ($payment['status'] === 'KEDALUWARSA' || (int) $payment['lewat'] === 1) {
+            if ($event['deleted_at']!==null || $event['status_verifikasi']!=='TERBIT') { $db->rollBack(); return 'CANCELLED'; }
+            $clock=$db->prepare('SELECT CASE WHEN LEAST(CAST(:deadline AS timestamp),CAST(:start AS timestamp)) <= clock_timestamp()::timestamp THEN 1 ELSE 0 END');
+            $clock->execute(['deadline'=>$payment['batas_waktu'],'start'=>$event['tanggal_mulai']]);
+            $overdue=(int)$clock->fetchColumn()===1;
+            if ($payment['status'] === 'KEDALUWARSA' || $overdue) {
                 if ($payment['status'] === 'KEDALUWARSA' && $ticketStatus === 'BATAL') {
                     $db->commit();
                     return 'EXPIRED';
@@ -236,36 +269,37 @@ class PaymentHelper
                 }
 
                 $db->prepare("
-                    UPDATE payments SET status = 'KEDALUWARSA', updated_at = CURRENT_TIMESTAMP
+                    UPDATE payments SET status = 'KEDALUWARSA', updated_at = clock_timestamp()
                     WHERE id = :id AND status = 'MENUNGGU'
                 ")->execute(['id' => $payment['id']]);
                 $db->prepare("
-                    UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
+                    UPDATE tickets SET status_tiket = 'BATAL', updated_at = clock_timestamp()
                     WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
                 ")->execute(['id' => $payment['ticket_id']]);
 
                 $db->commit();
                 return 'EXPIRED';
             }
-            if (empty($payment['metode']) || $ticketStatus !== 'MENUNGGU_PEMBAYARAN') {
+            if (!isset(self::METHODS[$payment['metode']??'']) || $ticketStatus !== 'MENUNGGU_PEMBAYARAN') {
                 $db->rollBack();
                 return 'INCONSISTENT';
             }
 
             $updatePayment = $db->prepare("
-                UPDATE payments
-                SET status = 'BERHASIL', dibayar_pada = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status = 'MENUNGGU' AND batas_waktu >= CURRENT_TIMESTAMP
+                WITH ts AS MATERIALIZED (SELECT clock_timestamp()::timestamp AS now)
+                UPDATE payments SET status='BERHASIL',dibayar_pada=ts.now,updated_at=ts.now FROM ts
+                WHERE id=:id AND status='MENUNGGU' AND LEAST(batas_waktu,CAST(:start AS timestamp))>ts.now
             ");
-            $updatePayment->execute(['id' => $payment['id']]);
+            $updatePayment->execute(['id' => $payment['id'],'start'=>$event['tanggal_mulai']]);
             if ($updatePayment->rowCount() !== 1) {
-                $db->rollBack();
+                self::expireEventLocked($db,(string)$event['id'],1,$orderId);
+                $db->commit();
                 return 'EXPIRED';
             }
 
             $updateTicket = $db->prepare("
                 UPDATE tickets
-                SET status_tiket = 'AKTIF', updated_at = CURRENT_TIMESTAMP
+                SET status_tiket = 'AKTIF', updated_at = clock_timestamp()
                 WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
             ");
             $updateTicket->execute(['id' => $payment['ticket_id']]);
@@ -288,8 +322,10 @@ class PaymentHelper
     {
         $db->beginTransaction();
         try {
+            $event=self::lockOrderEvent($db,$orderId,$userId);
+            if (!$event) { $db->rollBack(); return false; }
             $stmt = $db->prepare("
-                SELECT id, ticket_id, status, CASE WHEN batas_waktu < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS lewat
+                SELECT id, ticket_id, status, batas_waktu
                 FROM payments
                 WHERE order_id = :order_id AND user_id = :user_id
                 FOR UPDATE
@@ -302,21 +338,23 @@ class PaymentHelper
                 return false;
             }
 
-            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id FOR UPDATE");
+            $ticketStmt = $db->prepare("SELECT status_tiket FROM tickets WHERE id = :id AND deleted_at IS NULL FOR UPDATE");
             $ticketStmt->execute(['id' => $payment['ticket_id']]);
             if ($ticketStmt->fetchColumn() !== 'MENUNGGU_PEMBAYARAN') {
                 $db->rollBack();
                 return false;
             }
 
-            $newStatus = (int) $payment['lewat'] === 1 ? 'KEDALUWARSA' : 'DIBATALKAN';
+            $clock=$db->prepare('SELECT CASE WHEN LEAST(CAST(:deadline AS timestamp),CAST(:start AS timestamp))<=clock_timestamp()::timestamp THEN 1 ELSE 0 END');
+            $clock->execute(['deadline'=>$payment['batas_waktu'],'start'=>$event['tanggal_mulai']]);
+            $newStatus = (int)$clock->fetchColumn()===1 ? 'KEDALUWARSA' : 'DIBATALKAN';
             $db->prepare("
-                UPDATE payments SET status = :status, updated_at = CURRENT_TIMESTAMP
+                UPDATE payments SET status = :status, updated_at = clock_timestamp()
                 WHERE id = :id AND status = 'MENUNGGU'
             ")->execute(['status' => $newStatus, 'id' => $payment['id']]);
 
             $db->prepare("
-                UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
+                UPDATE tickets SET status_tiket = 'BATAL', updated_at = clock_timestamp()
                 WHERE id = :id AND status_tiket = 'MENUNGGU_PEMBAYARAN'
             ")->execute(['id' => $payment['ticket_id']]);
 

@@ -5,6 +5,7 @@ require_once __DIR__ . '/../helpers/AppLogger.php';
 
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
+require_once __DIR__ . '/../helpers/MailHelper.php';
 require_once __DIR__ . '/../helpers/AccountApplicationHelper.php';
 require_once __DIR__ . '/../helpers/OwnerApplicationHelper.php';
 
@@ -172,11 +173,15 @@ class AuthController
             return;
         }
 
+        if (!MailHelper::allowLogin($this->db,(string)$email)) {
+            http_response_code(429); echo json_encode(['success'=>false,'message'=>'Terlalu banyak percobaan masuk. Coba lagi dalam beberapa menit.']); return;
+        }
+
         // Ambil data user beserta rolenya
         $stmt = $this->db->prepare("
             SELECT u.* 
             FROM users u 
-            WHERE u.email = :email
+            WHERE u.email = :email AND u.deleted_at IS NULL
         ");
         $stmt->execute(['email' => $email]);
         $user = $stmt->fetch();
@@ -215,7 +220,7 @@ class AuthController
         }
 
         // Cek status aktif akun (Suspensi)
-        if (!AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false)) {
+        if (!AuthHelper::accountAllowed($user)) {
             http_response_code(403);
             echo json_encode([
                 'success' => false,
@@ -226,6 +231,7 @@ class AuthController
 
         // Regenerasi session ID untuk pencegahan Session Hijacking / Fixation
         session_regenerate_id(true);
+        AuthHelper::bindSession($user);
         // Token CSRF harus terikat pada sesi baru setelah autentikasi berhasil.
         unset($_SESSION['csrf_token']);
 

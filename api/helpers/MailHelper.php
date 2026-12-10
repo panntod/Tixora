@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/EnvHelper.php';
+require_once __DIR__ . '/ConfigHelper.php';
 
 /**
  * Pengiriman email transaksional TIXORA melalui Brevo API + rate limiting.
@@ -31,28 +31,7 @@ class MailHelper
     /** URL reset harus berasal dari konfigurasi tepercaya, bukan Host header. */
     public static function publicUrl(string $path): string
     {
-        $base = rtrim(self::env('TIXORA_PUBLIC_URL'), '/');
-        if ($base === '') {
-            $env = strtolower(self::env('APP_ENV', self::env('TIXORA_ENV')));
-            if (in_array($env, ['production', 'prod'], true)) {
-                throw new RuntimeException('TIXORA_PUBLIC_URL wajib dikonfigurasi pada production.');
-            }
-            // Fallback hanya untuk pengembangan lokal.
-            return ViewHelper::absoluteUrl($path);
-        }
-
-        $parts = parse_url($base);
-        if (!is_array($parts) || empty($parts['host']) || !in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true)
-            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
-            throw new RuntimeException('TIXORA_PUBLIC_URL tidak valid.');
-        }
-        $env = strtolower(self::env('APP_ENV', self::env('TIXORA_ENV')));
-        if (in_array($env, ['production', 'prod'], true) && strtolower((string)$parts['scheme']) !== 'https') {
-            throw new RuntimeException('TIXORA_PUBLIC_URL harus menggunakan HTTPS pada production.');
-        }
-        $basePath = rtrim((string)($parts['path'] ?? ''), '/');
-        $appBase = defined('BASE_URL') ? BASE_URL : '';
-        return $base . $basePath . $appBase . (str_starts_with($path, '/') ? $path : '/' . $path);
+        return ConfigHelper::publicUrl() . '/' . ltrim($path, '/');
     }
 
     public static function send(string $to, string $toName, string $subject, string $text, string $html = ''): bool
@@ -169,18 +148,28 @@ class MailHelper
 
     public static function throttle(PDO $db, string $identifier, string $type, int $max, int $windowMinutes): bool
     {
+        if ($db->inTransaction()) return false;
         try {
-            $count = $db->prepare("SELECT COUNT(*) FROM rate_limits WHERE identifier = :id AND attempt_type = :t
-                AND created_at > CURRENT_TIMESTAMP - make_interval(mins => CAST(:m AS integer))");
-            $count->execute(['id' => $identifier, 't' => $type, 'm' => (string)$windowMinutes]);
-            $allowed = (int)$count->fetchColumn() < $max;
-            $db->prepare("INSERT INTO rate_limits (identifier, attempt_type, ip_address, user_agent) VALUES (:id, :t, :ip, :ua)")
-                ->execute(['id' => $identifier, 't' => $type, 'ip' => self::clientIp(), 'ua' => substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]);
-            return $allowed;
-        } catch (Throwable $e) {
-            error_log('[TIXORA][rate_limit] Gagal memproses rate limit: ' . get_class($e));
-            return false; // fail closed untuk endpoint pemulihan akun
+            $db->beginTransaction();
+            $lock=$db->prepare('SELECT pg_advisory_xact_lock(19042, hashtext(:key))');
+            $lock->execute(['key'=>$type.'|'.$identifier]);
+            $count=$db->prepare("SELECT COUNT(*) FROM rate_limits WHERE identifier=:id AND attempt_type=:t
+                AND created_at>clock_timestamp()::timestamp-make_interval(mins=>CAST(:m AS integer))");
+            $count->execute(['id'=>$identifier,'t'=>$type,'m'=>$windowMinutes]);
+            $allowed=(int)$count->fetchColumn()<$max;
+            if ($allowed) $db->prepare("INSERT INTO rate_limits(identifier,attempt_type,ip_address,user_agent,created_at) VALUES (:id,:t,:ip,:ua,clock_timestamp()::timestamp)")
+                ->execute(['id'=>$identifier,'t'=>$type,'ip'=>self::clientIp(),'ua'=>substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,255)]);
+            $db->commit(); return $allowed;
+        } catch(Throwable $e) {
+            if($db->inTransaction()) $db->rollBack();
+            error_log('[TIXORA][rate_limit] Pemeriksaan gagal: '.get_class($e)); return false;
         }
+    }
+
+    public static function allowLogin(PDO $db,string $email): bool
+    {
+        $ip=self::throttle($db,self::clientIp(),'login_ip',60,5);
+        return $ip && self::throttle($db,hash('sha256',strtolower($email)),'login_email',10,5);
     }
 
     public static function redirectThenContinue(string $location): void

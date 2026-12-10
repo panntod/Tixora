@@ -6,7 +6,6 @@ $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
 require_once __DIR__ . '/../../api/helpers/EventHelper.php';
 EventHelper::ensureSchema($db); // kolom mulai_dijual / berakhir_dijual
-PaymentHelper::expireOverdue($db);
 
 // Wajib login untuk mendaftar tiket (setelah login kembali ke halaman ini)
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
@@ -27,9 +26,9 @@ $stmtEvent = $db->prepare("
            COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
     FROM events e
     JOIN users u ON e.owner_id = u.id
-    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-               WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
-    WHERE e.id = :id
+    LEFT JOIN (SELECT t.event_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                   WHERE t.event_id = :ticket_event_id AND " . PaymentHelper::OCCUPIED_SQL . " GROUP BY t.event_id) tc ON tc.event_id = e.id
+    WHERE e.id = :id AND e.deleted_at IS NULL AND e.status_verifikasi='TERBIT'
 ");
 $stmtEvent->execute(['id' => $eventId, 'ticket_event_id' => $eventId]);
 $event = $stmtEvent->fetch();
@@ -54,9 +53,9 @@ $stmtCats = $db->prepare("
     SELECT c.*, COALESCE(tt.terpakai, 0) AS terpakai
     FROM ticket_categories c
     LEFT JOIN (
-        SELECT ticket_category_id, COUNT(*) AS terpakai
-        FROM tickets WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL'
-        GROUP BY ticket_category_id
+        SELECT t.ticket_category_id, COUNT(*) AS terpakai
+        FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id WHERE t.event_id=:ticket_event_id AND " . PaymentHelper::OCCUPIED_SQL . "
+        GROUP BY t.ticket_category_id
     ) tt ON tt.ticket_category_id = c.id
     WHERE c.event_id = :event_id
     ORDER BY c.created_at ASC, c.id ASC
@@ -126,19 +125,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Kunci baris acara agar pemeriksaan kuota tidak balapan dengan pendaftar lain
             $stmtLock = $db->prepare("
-                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai,
-                       CASE WHEN tanggal_mulai <= CURRENT_TIMESTAMP OR tanggal_selesai < CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS pendaftaran_ditutup
+                SELECT id, kuota, status_verifikasi, tanggal_mulai, tanggal_selesai
                 FROM events WHERE id = :id AND deleted_at IS NULL FOR UPDATE
             ");
             $stmtLock->execute(['id' => $eventId]);
             $lockedEvent = $stmtLock->fetch();
-            if (
-                !$lockedEvent
+            if ($lockedEvent) {
+                $clock=$db->prepare('SELECT CASE WHEN tanggal_mulai<=clock_timestamp()::timestamp OR tanggal_selesai<=clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
+                $clock->execute(['id'=>$eventId]);
+                $lockedEvent['pendaftaran_ditutup']=(int)$clock->fetchColumn();
+            }
+
+            if (!$lockedEvent
                 || $lockedEvent['status_verifikasi'] !== 'TERBIT'
-                || (int) $lockedEvent['pendaftaran_ditutup'] === 1
-            ) {
+                || (int) $lockedEvent['pendaftaran_ditutup'] === 1) {
                 throw new DomainException('Pendaftaran untuk acara ini sudah ditutup.');
             }
+
+            PaymentHelper::expireEventLocked($db,$eventId);
 
             // Sudah punya tiket (aktif atau menunggu pembayaran) untuk acara ini?
             $stmtCheck = $db->prepare("
@@ -193,7 +197,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ticketCatId = $lockedCat['id'];
 
                     // Masa penjualan kategori (diatur owner di wizard Buat acara; kosong = tidak dibatasi).
-                    $hariIni = (string) $db->query('SELECT CURRENT_DATE')->fetchColumn();
+                    $hariIni = (string) $db->query('SELECT clock_timestamp()::date')->fetchColumn();
                     if (!empty($lockedCat['mulai_dijual']) && $hariIni < $lockedCat['mulai_dijual']) {
                         $penjualanError = 'Penjualan tiket kategori ini baru dibuka pada ' . EventHelper::tgl((string) $lockedCat['mulai_dijual']) . '.';
                     } elseif (!empty($lockedCat['berakhir_dijual']) && $hariIni > $lockedCat['berakhir_dijual']) {
@@ -228,6 +232,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'id' => $currentUser['id'],
                             ]);
 
+                    $clock->execute(['id'=>$eventId]);
+                    if ((int)$clock->fetchColumn()===1) throw new DomainException('Pendaftaran sudah ditutup.');
                     $statusTiket = $hargaFinal > 0 ? 'MENUNGGU_PEMBAYARAN' : 'AKTIF';
 
                     $stmtInsertTicket = $db->prepare("
@@ -248,22 +254,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $orderId = null;
                     if ($hargaFinal > 0) {
                         $orderId = PaymentHelper::generateOrderId();
-                        $db->prepare("
+                        $insertPay=$db->prepare("
+                            WITH ts AS MATERIALIZED (SELECT clock_timestamp()::timestamp AS now)
                             INSERT INTO payments (ticket_id, user_id, order_id, jumlah, status, batas_waktu,
-                                                  snapshot_nama, snapshot_email, snapshot_kategori, snapshot_harga)
+                                                  snapshot_nama, snapshot_email, snapshot_kategori, snapshot_harga, created_at)
                             SELECT :ticket_id, u.id, :order_id, :jumlah, 'MENUNGGU',
-                                   CURRENT_TIMESTAMP + make_interval(hours => :jam),
-                                   u.nama, u.email, :snapshot_kategori, :snapshot_harga
-                            FROM users u WHERE u.id = :user_id
-                        ")->execute([
+                                   LEAST(ts.now + make_interval(hours => :jam), ev.tanggal_mulai),
+                                   u.nama, u.email, :snapshot_kategori, :snapshot_harga, ts.now
+                            FROM users u CROSS JOIN ts JOIN events ev ON ev.id=:payment_event WHERE u.id=:user_id AND ev.tanggal_mulai>ts.now
+                        ");
+                        $insertPay->execute([
                                     'ticket_id' => $newTicketId,
                                     'user_id' => $currentUser['id'],
                                     'order_id' => $orderId,
                                     'jumlah' => $hargaFinal,
                                     'jam' => PaymentHelper::PAYMENT_WINDOW_HOURS,
+                                    'payment_event' => $eventId,
                                     'snapshot_kategori' => $jenisTiket,
                                     'snapshot_harga' => $hargaFinal,
                                 ]);
+                        if ($insertPay->rowCount()!==1) throw new DomainException('Pendaftaran sudah ditutup.');
                     }
 
                     $db->commit();
@@ -348,7 +358,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         style="background:#F8F8FC">
                                 </div>
                                 <div>
-                                    <label class="field-label">Email</label>
+                                    <label class="field-label">Surel</label>
                                     <input type="email" class="input"
                                         value="<?= htmlspecialchars($userData['email'] ?? '') ?>" readonly
                                         style="background:#F8F8FC">
@@ -385,13 +395,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             </div>
                         </div>
                         <?php if ($berbayar && !PaymentHelper::isSandbox() && !PaymentHelper::isLiveGatewayConfigured()): ?>
-                            <p class="help" style="margin-top:8px">Pembayaran online belum tersedia. Tiket berbayar belum
-                                dapat dipesan sampai payment gateway resmi diintegrasikan.</p>
+                            <p class="help" style="margin-top:8px">Pembayaran online belum tersedia. Tiket berbayar belum dapat dipesan sampai payment gateway resmi diintegrasikan.</p>
                         <?php elseif ($berbayar): ?>
                             <p class="help" style="margin-top:8px">Kursi Anda ditahan selama
                                 <?= PaymentHelper::PAYMENT_WINDOW_HOURS ?> jam. Pilih metode dan selesaikan pembayaran di
-                                langkah berikutnya; tiket QR aktif setelah pembayaran berhasil.
-                            </p>
+                                langkah berikutnya; tiket QR aktif setelah pembayaran berhasil.</p>
                         <?php else: ?>
                             <p class="help" style="margin-top:8px">E-Ticket QR Code resmi langsung diterbitkan setelah Anda
                                 menekan tombol di bawah.</p>
@@ -431,8 +439,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             class="poster-title poster-title-card"><?= htmlspecialchars(mb_strimwidth($event['judul_event'], 0, 24, '...')) ?></span>
                     </div>
                     <h3 class="tx-style-e9c0b256f0" style="margin-top:12px">
-                        <?= htmlspecialchars($event['judul_event']) ?>
-                    </h3>
+                        <?= htmlspecialchars($event['judul_event']) ?></h3>
                     <p class="slate tx-style-95668ca799">
                         <?= date('d M Y', strtotime($event['tanggal_mulai'])) ?> ·
                         <?= htmlspecialchars($event['nama_tempat']) ?>, <?= htmlspecialchars($event['kota']) ?>

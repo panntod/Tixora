@@ -21,7 +21,7 @@ function findValidReset(PDO $db, string $tokenHash, bool $lock = false): ?array
     $stmt = $db->prepare("
         SELECT pr.id, pr.user_id
         FROM password_resets pr
-        WHERE pr.token_hash = :hash AND pr.used_at IS NULL AND pr.expires_at > CURRENT_TIMESTAMP"
+        WHERE pr.token_hash = :hash AND pr.used_at IS NULL AND pr.expires_at > clock_timestamp()::timestamp"
         . ($lock ? ' FOR UPDATE' : ''));
     $stmt->execute(['hash' => $tokenHash]);
     return $stmt->fetch() ?: null;
@@ -30,30 +30,39 @@ function findValidReset(PDO $db, string $tokenHash, bool $lock = false): ?array
 $valid = $token !== '' && strlen($token) === 64 && findValidReset($db, $tokenHash) !== null;
 
 if ($valid && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $password = $_POST['password'] ?? '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $confirm = $_POST['password_confirm'] ?? '';
 
     if (!ViewHelper::checkCsrf()) {
         $errorMessage = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
-    } elseif (strlen($password) < 8) {
-        $errorMessage = 'Kata sandi minimal 8 karakter.';
+    } elseif (strlen($password) < 8 || strlen($password) > 72 || str_contains($password,"\0")) {
+        $errorMessage = 'Kata sandi wajib 8–72 byte.';
     } elseif ($password !== $confirm) {
         $errorMessage = 'Konfirmasi kata sandi tidak sama.';
     } else {
-        $db->beginTransaction();
-        $reset = findValidReset($db, $tokenHash, true);
-        if (!$reset) {
-            $db->rollBack();
-            $valid = false;
-        } else {
-            $db->prepare("UPDATE users SET password = :pw, updated_at = CURRENT_TIMESTAMP WHERE id = :id")
-               ->execute(['pw' => password_hash($password, PASSWORD_BCRYPT), 'id' => $reset['user_id']]);
-            $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE id = :id")
-               ->execute(['id' => $reset['id']]);
-            $db->commit();
-
-            header('Location: ' . BASE_URL . '/login?reset=1');
-            exit;
+        try {
+            $db->beginTransaction();
+            $initial=findValidReset($db,$tokenHash);
+            if (!$initial) { $db->rollBack(); $valid=false; }
+            else {
+                $lock=$db->prepare('SELECT id FROM users WHERE id=:id AND is_active IS TRUE AND deleted_at IS NULL FOR UPDATE');
+                $lock->execute(['id'=>$initial['user_id']]);
+                $account=$lock->fetchColumn();
+                $reset=$account ? findValidReset($db,$tokenHash,true) : null;
+                if (!$reset || $reset['user_id']!==$initial['user_id']) { $db->rollBack(); $valid=false; }
+                else {
+                    $db->prepare('UPDATE users SET password=:pw,password_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=:id')
+                        ->execute(['pw'=>password_hash($password,PASSWORD_BCRYPT),'id'=>$reset['user_id']]);
+                    $db->prepare('UPDATE password_resets SET used_at=clock_timestamp() WHERE user_id=:id AND used_at IS NULL')->execute(['id'=>$reset['user_id']]);
+                    $db->commit();
+                    AuthHelper::destroySession();
+                    header('Location: '.BASE_URL.'/login?reset=1'); exit;
+                }
+            }
+        } catch(Throwable $e) {
+            if($db->inTransaction()) $db->rollBack();
+            error_log('[TIXORA][reset] Transaksi gagal: '.get_class($e));
+            $errorMessage='Kata sandi belum dapat diperbarui. Coba lagi.';
         }
     }
 }

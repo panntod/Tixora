@@ -7,7 +7,6 @@ require_once __DIR__ . '/../../api/helpers/BannerHelper.php';
 require_once __DIR__ . '/../../api/helpers/SpatialHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 $search = (isset($_GET['search']) && is_scalar($_GET['search'])) ? trim((string) $_GET['search']) : '';
 $sortBy = (($_GET['sortBy'] ?? '') === 'terdekat') ? 'terdekat' : 'terbaru';
@@ -84,7 +83,7 @@ try {
 $jarakAktif = $lokasiMode === 'jarak' && $jarak > 0 && $origin !== null && SpatialHelper::hasLocationColumn($db);
 
 // ---------- Susun WHERE ----------
-$where = ["e.status_verifikasi = 'TERBIT'", "e.tanggal_selesai > NOW() - INTERVAL '1 day'"];
+$where = ["e.status_verifikasi = 'TERBIT' AND e.deleted_at IS NULL", "e.tanggal_selesai > NOW() - INTERVAL '1 day'"];
 $params = [];
 
 if ($kategoriSel) {
@@ -187,8 +186,8 @@ $orderOpen = ($sortBy === 'terdekat') ? 'e.tanggal_mulai ASC, e.id ASC' : 'e.cre
 $sql = "SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
                COALESCE(tc.total_pendaftar, 0) AS total_pendaftar, COALESCE(pc.harga_mulai, 0) AS harga_mulai
         FROM events e JOIN users u ON e.owner_id = u.id
-        LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                   WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+        LEFT JOIN (SELECT t.event_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                   WHERE " . PaymentHelper::OCCUPIED_SQL . " GROUP BY t.event_id) tc ON tc.event_id = e.id
         {$priceJoin}
         {$whereSql}
         ORDER BY (e.tanggal_selesai <= NOW()) ASC, {$orderOpen}
@@ -201,13 +200,13 @@ $events = $stmt->fetchAll();
 $categories = ['Seminar', 'Workshop', 'Konferensi', 'Kompetisi'];
 $wilayahList = [];
 try {
-    foreach ($db->query("SELECT DISTINCT BTRIM(kategori) FROM events WHERE status_verifikasi = 'TERBIT' AND NULLIF(BTRIM(kategori), '') IS NOT NULL ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN) as $k) {
+    foreach ($db->query("SELECT DISTINCT BTRIM(kategori) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'TERBIT' AND NULLIF(BTRIM(kategori), '') IS NOT NULL ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN) as $k) {
         if (!in_array(mb_strtolower((string) $k), array_map('mb_strtolower', $categories), true)) {
             $categories[] = (string) $k;
         }
     }
     $wilayahList = $db->query("SELECT BTRIM(kota) AS kota, COUNT(*) AS total FROM events
-                               WHERE status_verifikasi = 'TERBIT' AND tanggal_selesai > NOW() - INTERVAL '1 day' AND NULLIF(BTRIM(kota), '') IS NOT NULL
+                               WHERE deleted_at IS NULL AND status_verifikasi = 'TERBIT' AND tanggal_selesai > NOW() - INTERVAL '1 day' AND NULLIF(BTRIM(kota), '') IS NOT NULL
                                GROUP BY BTRIM(kota) ORDER BY total DESC, kota ASC LIMIT 40")->fetchAll(PDO::FETCH_COLUMN);
 } catch (Throwable $e) {
     error_log('[TIXORA] pilihan filter jelajah: ' . $e->getMessage());

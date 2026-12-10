@@ -18,7 +18,9 @@ $kode = trim((string) ($_GET['code'] ?? ''));
 $sig = trim((string) ($_GET['s'] ?? ''));
 
 $ticket = null;
-if (TicketLinkHelper::verify($kode, $sig)) {
+header('Referrer-Policy: no-referrer');
+try { $signatureValid=TicketLinkHelper::verify($kode,$sig); } catch(Throwable $e) { $signatureValid=false; error_log('[TIXORA][qr] Konfigurasi signature belum siap.'); }
+if ($signatureValid) {
     $stmt = $db->prepare("
         SELECT t.*, e.judul_event, e.kategori, e.banner_url,
            e.tanggal_mulai, e.tanggal_selesai,
@@ -27,7 +29,7 @@ if (TicketLinkHelper::verify($kode, $sig)) {
         FROM tickets t
         JOIN events e ON t.event_id = e.id
         JOIN users u ON t.user_id = u.id
-        WHERE t.kode_tiket = :code
+        WHERE t.kode_tiket = :code AND t.deleted_at IS NULL AND e.deleted_at IS NULL
     ");
     $stmt->execute(['code' => $kode]);
     $ticket = $stmt->fetch() ?: null;
@@ -70,7 +72,7 @@ if (!$ticket) {
 $kickerDate = strtoupper(date('D · d M Y', strtotime($ticket['tanggal_mulai'])));
 $isCancelled = $ticket['status_tiket'] === 'BATAL';
 $isPending = $ticket['status_tiket'] === 'MENUNGGU_PEMBAYARAN';
-$isUsed = !$isCancelled && !$isPending && (!empty($ticket['status_kehadiran']) || $ticket['status_tiket'] === 'SUDAH_PAKAI');
+$isUsed = !$isCancelled && !$isPending && (AuthHelper::isDatabaseBooleanTrue($ticket['status_kehadiran']) || $ticket['status_tiket'] === 'SUDAH_PAKAI');
 $eventCancelled = ($ticket['event_status'] ?? '') === 'BATAL';
 $eventPast = !empty($ticket['tanggal_selesai']) && strtotime($ticket['tanggal_selesai']) < time();
 $showQr = !$isCancelled && !$isPending && !$eventCancelled && !$eventPast;

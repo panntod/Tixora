@@ -6,11 +6,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     libzip-dev \
     libcurl4-openssl-dev \
+    libonig-dev \
     zip \
     unzip \
     && docker-php-ext-install -j$(nproc) \
     pdo \
     pdo_pgsql \
+    mbstring \
     pgsql \
     curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -34,6 +36,10 @@ WORKDIR /var/www/html
 
 # Salin source code project
 COPY . /var/www/html
+
+# Folder upload + hak akses www-data
+RUN mkdir -p /var/www/html/api/public/uploads \
+    && chown -R www-data:www-data /var/www/html
 
 # Port default; Render/Back4App dapat menimpa lewat variabel $PORT
 EXPOSE 80

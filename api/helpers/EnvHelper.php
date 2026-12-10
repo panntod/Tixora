@@ -46,7 +46,7 @@ class EnvHelper
                 continue;
             }
 
-            if (self::hasNonEmptyEnv($key)) {
+            if (self::hasEnv($key)) {
                 continue;
             }
 
@@ -62,24 +62,24 @@ class EnvHelper
         self::load();
 
         $value = getenv($key);
-        if ($value === false || $value === '') {
+        if ($value === false) {
             $value = $_ENV[$key] ?? $_SERVER[$key] ?? '';
         }
         $value = is_string($value) ? trim($value) : '';
         return $value === '' ? $default : $value;
     }
 
-    private static function hasNonEmptyEnv(string $key): bool
+    private static function hasEnv(string $key): bool
     {
         $env = getenv($key);
-        if ($env !== false && $env !== '') {
+        if ($env !== false) {
             return true;
         }
-        if (isset($_ENV[$key]) && (string) $_ENV[$key] !== '') {
+        if (isset($_ENV[$key])) {
             putenv($key . '=' . (string) $_ENV[$key]);
             return true;
         }
-        if (isset($_SERVER[$key]) && (string) $_SERVER[$key] !== '') {
+        if (isset($_SERVER[$key])) {
             putenv($key . '=' . (string) $_SERVER[$key]);
             return true;
         }

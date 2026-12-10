@@ -24,7 +24,7 @@ class ViewHelper {
 
     public static function getCurrentUser(): ?array {
         AuthHelper::initSession();
-        return $_SESSION['user'] ?? null;
+        return !empty($_SESSION['user']) && AuthHelper::isSessionUserActive() ? $_SESSION['user'] : null;
     }
 
     public static function requireLogin(?string $role = null): array {
@@ -34,11 +34,6 @@ class ViewHelper {
             if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
                 $_SESSION['after_login'] = $_SERVER['REQUEST_URI'] ?? '';
             }
-            header('Location: ' . BASE_URL . '/login');
-            exit;
-        }
-        // Akun yang ditangguhkan Admin langsung kehilangan akses, tanpa menunggu sesi habis.
-        if (!AuthHelper::isSessionUserActive()) {
             header('Location: ' . BASE_URL . '/login');
             exit;
         }
@@ -156,12 +151,7 @@ class ViewHelper {
 
     /** URL absolut situs (untuk tautan bagikan dan meta Open Graph). */
     public static function absoluteUrl(string $path = ''): string {
-        $https = AuthHelper::isHttpsRequest();
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        if (!preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
-            $host = 'localhost';
-        }
-        return ($https ? 'https' : 'http') . '://' . $host . BASE_URL . $path;
+        return ConfigHelper::publicUrl().'/'.ltrim($path,'/');
     }
 
     /** Waktu lokal WIB dari database ke format kalender UTC, mis. "20261130T020000Z". */
@@ -210,7 +200,9 @@ class ViewHelper {
 
     /** True jika aplikasi diakses dari mesin yang sama (pengembangan lokal). */
     public static function isLocalRequest(): bool {
-        return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+        return ConfigHelper::environment()==='development'
+            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1','::1'],true)
+            && in_array(parse_url(ConfigHelper::publicUrl(),PHP_URL_HOST),['localhost','127.0.0.1','[::1]'],true);
     }
 
     public static function renderNavbar(string $active = ''): void {

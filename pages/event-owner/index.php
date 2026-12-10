@@ -8,19 +8,19 @@ $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 
 // Statistik Real
-$stmtTotal = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id");
+$stmtTotal = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL");
 $stmtTotal->execute(['id' => $owner['id']]);
 $totalAcara = (int) $stmtTotal->fetchColumn();
 
-$stmtTerbit = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND status_verifikasi IN ('TERBIT', 'PUBLISHED')");
+$stmtTerbit = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('TERBIT', 'PUBLISHED')");
 $stmtTerbit->execute(['id' => $owner['id']]);
 $acaraTerbit = (int) $stmtTerbit->fetchColumn();
 
-$stmtDraft = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND status_verifikasi = 'DRAF'");
+$stmtDraft = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'DRAF'");
 $stmtDraft->execute(['id' => $owner['id']]);
 $draftCount = (int) $stmtDraft->fetchColumn();
 
-$stmtPending = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
+$stmtPending = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
 $stmtPending->execute(['id' => $owner['id']]);
 $pendingCount = (int) $stmtPending->fetchColumn();
 
@@ -28,13 +28,13 @@ $stmtTickets = $db->prepare("
     SELECT COUNT(t.id) 
     FROM tickets t 
     JOIN events e ON t.event_id = e.id 
-    WHERE e.owner_id = :id AND t.status_tiket != 'BATAL'
+    WHERE e.owner_id = :id AND e.deleted_at IS NULL AND t.status_tiket != 'BATAL'
 ");
 $stmtTickets->execute(['id' => $owner['id']]);
 $totalPendaftar = (int) $stmtTickets->fetchColumn();
 
 // Cek acara perlu revisi
-$stmtRevisi = $db->prepare("SELECT * FROM events WHERE owner_id = :id AND status_verifikasi = 'DITOLAK' LIMIT 1");
+$stmtRevisi = $db->prepare("SELECT * FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'DITOLAK' LIMIT 1");
 $stmtRevisi->execute(['id' => $owner['id']]);
 $acaraRevisi = $stmtRevisi->fetch();
 
@@ -48,7 +48,7 @@ $stmtUpcoming = $db->prepare("
         WHERE te.owner_id = :ticket_owner_id AND t.status_tiket <> 'BATAL'
         GROUP BY t.event_id
     ) tc ON tc.event_id = e.id
-    WHERE e.owner_id = :id
+    WHERE e.owner_id = :id AND e.deleted_at IS NULL
     ORDER BY e.tanggal_mulai ASC, e.id ASC LIMIT 5
 ");
 $stmtUpcoming->execute(['id' => $owner['id'], 'ticket_owner_id' => $owner['id']]);
@@ -59,7 +59,7 @@ $stmtLogs = $db->prepare("
     SELECT esl.*, e.judul_event 
     FROM event_submission_logs esl 
     JOIN events e ON esl.event_id = e.id 
-    WHERE e.owner_id = :id 
+    WHERE e.owner_id = :id AND e.deleted_at IS NULL 
     ORDER BY esl.created_at DESC LIMIT 5
 ");
 $stmtLogs->execute(['id' => $owner['id']]);

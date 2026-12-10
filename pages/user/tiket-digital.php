@@ -9,9 +9,9 @@ require_once __DIR__ . '/../../api/helpers/EventLocationHelper.php';
 $db = ViewHelper::getDb();
 $locationApprovalSql=EventLocationHelper::approvedAtSql($db);
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
+PaymentHelper::expireOverdue($db);
 
 $ticketId = trim($_GET['id'] ?? '');
 $ticketCode = trim($_GET['code'] ?? '');
@@ -55,6 +55,7 @@ if (!$ticket) {
 // Tiket yang belum dibayar: redirect ke halaman pembayaran
 $locationChangedAt=$ticket['location_changed_at'] ?? null;
 header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
 
 if ($ticket['status_tiket'] === 'MENUNGGU_PEMBAYARAN') {
     $stmtOrder = $db->prepare("
@@ -129,7 +130,7 @@ $kickerDate = strtoupper(date('D · d M Y', strtotime($ticket['tanggal_mulai']))
                     <div class="row-between">
                         <?php if ($ticket['status_tiket'] === 'BATAL'): ?>
                             <span class="badge badge-error"><span class="badge-dot"></span>Dibatalkan</span>
-                        <?php elseif ($ticket['status_kehadiran']): ?>
+                        <?php elseif (AuthHelper::isDatabaseBooleanTrue($ticket['status_kehadiran'])): ?>
                             <span class="badge badge-neutral"><span class="badge-dot"></span>Sudah Hadir</span>
                         <?php else: ?>
                             <span class="badge badge-success"><span class="badge-dot"></span>Sah / Aktif</span>

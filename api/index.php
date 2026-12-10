@@ -1,11 +1,8 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/helpers/EnvHelper.php';
-EnvHelper::load();
-
-// Zona waktu aplikasi (WIB), tidak bergantung pada pengaturan php.ini server hosting.
-date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Asia/Jakarta');
+require_once __DIR__ . '/helpers/ConfigHelper.php';
+ConfigHelper::bootWeb(true);
 
 require_once __DIR__ . '/helpers/ApiResponse.php';
 require_once __DIR__ . '/helpers/AppLogger.php';
@@ -32,16 +29,16 @@ set_exception_handler(static function (Throwable $e) use ($requestId): void {
 // Konfigurasi Header CORS & Response JSON
 // CORS dibatasi: hanya origin yang sama dengan host aplikasi ini yang boleh memakai API
 // dengan cookie session. (Sebelumnya "*", yang membuka API untuk situs mana pun.)
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin !== '') {
-    $originHost = parse_url($origin, PHP_URL_HOST);
-    $originPort = parse_url($origin, PHP_URL_PORT);
-    $originAuthority = $originHost . ($originPort ? ':' . $originPort : '');
-    if ($originHost && strcasecmp($originAuthority, $_SERVER['HTTP_HOST'] ?? '') === 0) {
-        header("Access-Control-Allow-Origin: " . $origin);
-        header("Access-Control-Allow-Credentials: true");
-        header("Vary: Origin");
-    }
+$origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+$allowedOrigin='';
+try {
+    $parts=parse_url(ConfigHelper::publicUrl());
+    $allowedOrigin=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
+} catch(Throwable $e) { /* no cross-origin permission */ }
+if ($origin!=='' && $allowedOrigin!=='' && hash_equals($allowedOrigin,$origin)) {
+    header('Access-Control-Allow-Origin: '.$allowedOrigin);
+    header('Access-Control-Allow-Credentials: true');
+    header('Vary: Origin');
 }
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
@@ -59,7 +56,10 @@ require_once __DIR__ . '/helpers/AuthHelper.php';
 AuthHelper::initSession();
 
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-$stateChangingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
+ $stateChangingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
+if (in_array($method,$stateChangingMethods,true) && (($origin!=='' && ($allowedOrigin==='' || !hash_equals($allowedOrigin,$origin))) || strtolower((string)($_SERVER['HTTP_SEC_FETCH_SITE']??''))==='cross-site')) {
+    ApiResponse::error('Origin request tidak diizinkan.','ORIGIN_DENIED',null,403);
+}
 if (in_array($method, $stateChangingMethods, true) && !empty($_SESSION['user'])) {
     if (!AuthHelper::verifyCsrfRequest()) {
         ApiResponse::error('Token keamanan tidak valid atau kedaluwarsa. Muat ulang halaman lalu coba lagi.', 'CSRF_INVALID', null, 403);

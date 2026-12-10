@@ -73,6 +73,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($link !== '') {
             $db->beginTransaction();
+                $accountLock=$db->prepare('SELECT id FROM users WHERE id=:id AND deleted_at IS NULL FOR UPDATE');
+                $accountLock->execute(['id'=>$userId]);
+                if (!$accountLock->fetchColumn()) { $db->rollBack(); throw new RuntimeException('Akun tidak tersedia.'); }
+
             $db->prepare("UPDATE password_resets SET used_at = CURRENT_TIMESTAMP
                 WHERE user_id = :uid AND used_at IS NULL")->execute(['uid' => $userId]);
             $db->prepare("

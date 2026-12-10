@@ -60,7 +60,7 @@ final class EventHelper
         if (!preg_match(self::UUID, $id)) {
             return null;
         }
-        $stmt = $db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner");
+        $stmt = $db->prepare("SELECT * FROM events WHERE id = :id AND owner_id = :owner AND deleted_at IS NULL");
         $stmt->execute(['id' => $id, 'owner' => $ownerId]);
         $row = $stmt->fetch();
         return $row ?: null;

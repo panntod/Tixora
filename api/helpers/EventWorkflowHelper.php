@@ -60,7 +60,7 @@ final class EventWorkflowHelper
 
         try {
             $stmt = $db->prepare(
-                'SELECT id, owner_id, status_verifikasi FROM events WHERE id = :id FOR UPDATE'
+                'SELECT id, owner_id, status_verifikasi FROM events WHERE id = :id AND deleted_at IS NULL FOR UPDATE'
             );
             $stmt->execute(['id' => $eventId]);
             $event = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -85,12 +85,26 @@ final class EventWorkflowHelper
                 );
             }
 
+            // The separate statement runs after acquiring the event lock.
+            $clock=$db->prepare('SELECT CASE WHEN tanggal_mulai>clock_timestamp()::timestamp THEN 1 ELSE 0 END AS future_start,
+                CASE WHEN tanggal_selesai<=clock_timestamp()::timestamp THEN 1 ELSE 0 END AS ended FROM events WHERE id=:id');
+            $clock->execute(['id'=>$eventId]); $times=$clock->fetch(PDO::FETCH_ASSOC);
+            if (in_array($targetStatus,['MENUNGGU_TINJAUAN','DISETUJUI','TERBIT'],true) && (int)$times['future_start']!==1) {
+                throw new EventWorkflowException('EVENT_STARTED','Jadwal acara sudah dimulai; perbaiki jadwal melalui workflow yang sah.');
+            }
+            if ($targetStatus==='SELESAI') {
+                if ((int)$times['ended']!==1) throw new EventWorkflowException('EVENT_NOT_ENDED','Acara belum berakhir.');
+                $pending=$db->prepare("SELECT 1 FROM tickets WHERE event_id=:id AND status_tiket='MENUNGGU_PEMBAYARAN' LIMIT 1");
+                $pending->execute(['id'=>$eventId]);
+                if ($pending->fetchColumn()) throw new EventWorkflowException('PENDING_PAYMENT','Reservasi acara belum diselesaikan.');
+            }
+
             $params = [
                 'target' => $targetStatus,
                 'id' => $eventId,
                 'previous' => $previous,
             ];
-            $set = "status_verifikasi = :target, updated_at = CURRENT_TIMESTAMP";
+            $set = "status_verifikasi = :target, updated_at = clock_timestamp()";
             if ($targetStatus === 'DITOLAK') {
                 $set .= ', alasan_penolakan = :reason';
                 $params['reason'] = $note;
@@ -178,7 +192,7 @@ final class EventWorkflowHelper
         $db->beginTransaction();
         try {
             $stmt = $db->prepare(
-                'SELECT id, owner_id, status_verifikasi FROM events WHERE id = :id FOR UPDATE'
+                'SELECT id, owner_id, status_verifikasi FROM events WHERE id = :id AND deleted_at IS NULL FOR UPDATE'
             );
             $stmt->execute(['id' => $eventId]);
             $event = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -194,9 +208,12 @@ final class EventWorkflowHelper
                 );
             }
 
+            $clock=$db->prepare('SELECT CASE WHEN tanggal_selesai<=clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
+            $clock->execute(['id'=>$eventId]);
+            if ($current==='TERBIT' && (int)$clock->fetchColumn()===1) throw new EventWorkflowException('EVENT_ENDED','Acara telah berakhir; gunakan penyelesaian melalui maintenance.');
             $update = $db->prepare(
                 "UPDATE events SET status_verifikasi = 'BATAL', alasan_pembatalan = :reason,
-                 updated_at = CURRENT_TIMESTAMP WHERE id = :id AND status_verifikasi = :previous"
+                 updated_at = clock_timestamp() WHERE id = :id AND status_verifikasi = :previous"
             );
             $update->execute(['reason' => $reason, 'id' => $eventId, 'previous' => $current]);
             if ($update->rowCount() !== 1) {
@@ -207,7 +224,7 @@ final class EventWorkflowHelper
             // payment -> ticket lock order and reducing deadlock risk with concurrent settlement.
             // Successful payments are never rewritten as a refund.
             $db->prepare(
-                "UPDATE payments p SET status = 'DIBATALKAN', updated_at = CURRENT_TIMESTAMP
+                "UPDATE payments p SET status = CASE WHEN p.batas_waktu<=clock_timestamp()::timestamp THEN 'KEDALUWARSA' ELSE 'DIBATALKAN' END, updated_at = clock_timestamp()
                  WHERE p.status = 'MENUNGGU'
                    AND EXISTS (
                        SELECT 1 FROM tickets t
@@ -218,7 +235,7 @@ final class EventWorkflowHelper
 
             // Preserve SUDAH_PAKAI attendance history; cancel only tickets still usable/reserved.
             $db->prepare(
-                "UPDATE tickets SET status_tiket = 'BATAL', updated_at = CURRENT_TIMESTAMP
+                "UPDATE tickets SET status_tiket = 'BATAL', updated_at = clock_timestamp()
                  WHERE event_id = :event AND status_tiket IN ('AKTIF', 'MENUNGGU_PEMBAYARAN')"
             )->execute(['event' => $eventId]);
 

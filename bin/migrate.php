@@ -9,8 +9,8 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../api/config/Database.php';
 
 // Advisory lock bersifat session-level; endpoint Neon -pooler tidak menjamin sesi tetap.
-$url = getenv('DATABASE_URL');
-$host = $url ? (string) parse_url($url, PHP_URL_HOST) : (string) getenv('DB_HOST');
+$url = ConfigHelper::raw('DATABASE_URL');
+$host = $url ? (string) parse_url($url, PHP_URL_HOST) : (string) ConfigHelper::raw('DB_HOST');
 if (str_contains(strtolower($host), '-pooler.')) {
     fwrite(STDERR, "[ERROR] Gunakan DATABASE_URL direct Neon untuk migration.\n");
     exit(1);
@@ -40,6 +40,8 @@ try {
     if (!$applied && $pdo->query("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('roles','users','events','tickets','payments'))")->fetchColumn()) {
         throw new RuntimeException('Skema TIXORA sudah ada tetapi ledger kosong. Verifikasi baseline 001–020 terlebih dahulu; jangan reset database.');
     }
+    if ($applied && !in_array('022_event_location_editing.sql',$applied,true) && $pdo->query("SELECT to_regclass('public.event_location_requests') IS NOT NULL")->fetchColumn()) throw new RuntimeException('Skema 022 ada tanpa ledger; audit baseline sebelum melanjutkan.');
+    if ($applied && !in_array('021_database_integrity_hardening.sql',$applied,true) && $pdo->query("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='tickets' AND column_name='harga_saat_daftar')")->fetchColumn()) throw new RuntimeException('Skema 021 ada tanpa ledger; audit baseline sebelum melanjutkan.');
     // Sinyal baseline 020 telah terbentuk tetapi riwayatnya hilang sebagian.
     if ($applied && !in_array('020_spatial_event_locations.sql', $applied, true)
         && $pdo->query("SELECT to_regclass('public.spatial_geocode_cache') IS NOT NULL")->fetchColumn()) {

@@ -4,9 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
+PaymentHelper::expireOverdue($db);
 
 $orderId = trim($_GET['order'] ?? '');
 $ticketId = trim($_GET['ticket'] ?? '');

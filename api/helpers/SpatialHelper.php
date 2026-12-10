@@ -80,8 +80,9 @@ final class SpatialHelper
         if ($host === '' || !in_array($scheme, ['https', 'http'], true)) {
             return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
         }
-        $appEnv = strtolower((string) (getenv('APP_ENV') ?: getenv('TIXORA_ENV') ?: 'production'));
-        if (in_array($appEnv, ['production', 'prod'], true) && $scheme !== 'https') {
+        require_once __DIR__ . '/ConfigHelper.php';
+        $appEnv = ConfigHelper::environment();
+        if (in_array($appEnv, ['production', 'staging'], true) && $scheme !== 'https') {
             return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
         }
         return $configured;

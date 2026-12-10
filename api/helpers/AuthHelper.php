@@ -21,27 +21,34 @@ class AuthHelper
      */
     public static function isHttpsRequest(): bool
     {
-        $forceHttps = strtolower(trim((string) (getenv('TIXORA_FORCE_HTTPS') ?: 'false')));
-        if (in_array($forceHttps, ['true', '1', 'yes', 'on'], true)) {
-            return true;
-        }
+        return ConfigHelper::httpsRequest();
+    }
 
-        if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
-            return true;
-        }
+    public static function accountAllowed(array $row): bool
+    {
+        return self::isDatabaseBooleanTrue($row['is_active'] ?? false)
+            && ($row['deleted_at'] ?? null) === null
+            && in_array($row['role_id'] ?? '', [self::ROLE_ADMIN,self::ROLE_EVENT_OWNER,self::ROLE_USER],true)
+            && !in_array($row['status_pengajuan'] ?? null,['MENUNGGU','DITOLAK'],true)
+            && (($row['role_id'] ?? '') !== self::ROLE_EVENT_OWNER || ($row['status_pengajuan'] ?? null)==='DISETUJUI');
+    }
 
-        $remoteAddress = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-        $trustedProxies = array_filter(array_map(
-            'trim',
-            explode(',', (string) (getenv('TIXORA_TRUSTED_PROXIES') ?: ''))
-        ));
+    public static function bindSession(array $row): void
+    {
+        $_SESSION['auth_fingerprint'] = hash('sha256',(string)$row['password']);
+        $_SESSION['auth_last_seen'] = time();
+    }
 
-        if ($remoteAddress === '' || !in_array($remoteAddress, $trustedProxies, true)) {
-            return false;
-        }
-
-        $forwardedProto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-        return $forwardedProto === 'https';
+    public static function changePassword(PDO $db,string $id,string $oldHash,string $newHash): bool
+    {
+        $db->beginTransaction();
+        try {
+            $stmt=$db->prepare('UPDATE users SET password=:new,password_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=:id AND password=:old AND deleted_at IS NULL AND is_active IS TRUE');
+            $stmt->execute(['new'=>$newHash,'id'=>$id,'old'=>$oldHash]);
+            if ($stmt->rowCount()!==1) { $db->rollBack(); return false; }
+            $db->prepare('UPDATE password_resets SET used_at=clock_timestamp() WHERE user_id=:id AND used_at IS NULL')->execute(['id'=>$id]);
+            $db->commit(); self::bindSession(['password'=>$newHash]); return true;
+        } catch(Throwable $e) { if($db->inTransaction()) $db->rollBack(); throw $e; }
     }
 
     public static function isDatabaseBooleanTrue(mixed $value): bool
@@ -66,7 +73,7 @@ class AuthHelper
             'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax',
-            'secure' => self::isHttpsRequest(),
+            'secure' => self::isHttpsRequest() || in_array(ConfigHelper::environment(), ['staging','production'], true) || parse_url(ConfigHelper::raw('TIXORA_PUBLIC_URL')??'',PHP_URL_SCHEME)==='https',
         ]);
 
         session_start();
@@ -110,7 +117,7 @@ class AuthHelper
 
         try {
             $db = Database::getInstance()->getConnection();
-            $stmt = $db->prepare('SELECT is_active, role_id FROM users WHERE id = :id');
+            $stmt = $db->prepare('SELECT is_active, role_id, deleted_at, status_pengajuan, password FROM users WHERE id = :id');
             $stmt->execute(['id' => $_SESSION['user']['id']]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -119,14 +126,15 @@ class AuthHelper
             return false;
         }
 
-        $isActive = $row && self::isDatabaseBooleanTrue($row['is_active'] ?? false);
-
-        if (!$row || !$isActive || !isset($row['role_id'])
+        if (!$row || !self::accountAllowed($row) || !isset($_SESSION['auth_fingerprint'], $_SESSION['auth_last_seen'])
+            || time() - (int)$_SESSION['auth_last_seen'] >= 1800
+            || !hash_equals(hash('sha256', (string)$row['password']), (string)$_SESSION['auth_fingerprint']) || !isset($row['role_id'])
             || !hash_equals((string) $row['role_id'], (string) ($_SESSION['user']['role'] ?? ''))) {
             self::destroySession();
             return false;
         }
 
+        $_SESSION['auth_last_seen'] = time();
         return true;
     }
 
@@ -139,7 +147,7 @@ class AuthHelper
         return $_SESSION['csrf_token'];
     }
 
-    public static function verifyCsrfToken(?string $token): bool
+    public static function verifyCsrfToken(mixed $token): bool
     {
         self::initSession();
         return is_string($token)

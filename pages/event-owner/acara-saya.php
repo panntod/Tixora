@@ -15,7 +15,7 @@ if ($status !== 'SEMUA' && !in_array($status, $allowedStatuses, true)) {
 }
 $perPage = 12;
 $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
-$where = ['e.owner_id = :owner_id'];
+$where = ['e.owner_id = :owner_id AND e.deleted_at IS NULL'];
 $params = ['owner_id' => $owner['id']];
 if ($status !== 'SEMUA') {
     $where[] = 'e.status_verifikasi = :status';
@@ -52,7 +52,7 @@ $events = $stmt->fetchAll();
 $stmtCounts = $db->prepare("
     SELECT status_verifikasi, COUNT(*) as cnt 
     FROM events 
-    WHERE owner_id = :owner_id 
+    WHERE owner_id = :owner_id AND deleted_at IS NULL 
     GROUP BY status_verifikasi
 ");
 $stmtCounts->execute(['owner_id' => $owner['id']]);

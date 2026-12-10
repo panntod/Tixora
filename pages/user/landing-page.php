@@ -7,16 +7,16 @@ require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../api/helpers/SpatialHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 // Ambil event yang berstatus TERBIT
 $baseSql = "
     SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
            COALESCE(tc.total_pendaftar, 0) AS total_pendaftar, COALESCE(pc.harga_mulai, 0) AS harga_mulai
     FROM events e JOIN users u ON e.owner_id = u.id
-    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
+    LEFT JOIN (SELECT t.event_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                   WHERE " . PaymentHelper::OCCUPIED_SQL . " GROUP BY t.event_id) tc ON tc.event_id = e.id
     LEFT JOIN (SELECT event_id, MIN(harga) AS harga_mulai FROM ticket_categories GROUP BY event_id) pc ON pc.event_id = e.id
-    WHERE e.status_verifikasi = 'TERBIT'
+    WHERE e.status_verifikasi = 'TERBIT' AND e.deleted_at IS NULL
 ";
 // Acara yang sudah ditutup hanya tampil 1 hari setelah pendaftaran ditutup; acara berjalan tampil lebih dulu.
 $events = $db->query($baseSql . " AND e.tanggal_selesai > NOW() - INTERVAL '1 day' ORDER BY (e.tanggal_selesai <= NOW()) ASC, e.tanggal_mulai ASC LIMIT 8")->fetchAll();

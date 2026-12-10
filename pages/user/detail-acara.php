@@ -9,7 +9,6 @@ require_once __DIR__ . '/../../api/helpers/EventLocationHelper.php';
 $db = ViewHelper::getDb();
 $locationApprovalSql=EventLocationHelper::approvedAtSql($db);
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 $eventId = trim($_GET['id'] ?? '');
 
@@ -24,9 +23,9 @@ if (!empty($eventId)) {
                COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
         FROM events e
         JOIN users u ON e.owner_id = u.id
-        LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                   WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
-        WHERE e.id = :id AND e.status_verifikasi = 'TERBIT'
+        LEFT JOIN (SELECT t.event_id, COUNT(*) AS total_pendaftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+                   WHERE t.event_id = :ticket_event_id AND " . PaymentHelper::OCCUPIED_SQL . " GROUP BY t.event_id) tc ON tc.event_id = e.id
+        WHERE e.id = :id AND e.status_verifikasi = 'TERBIT' AND e.deleted_at IS NULL
     ");
     $stmt->execute(['id' => $eventId, 'ticket_event_id' => $eventId]);
     $event = $stmt->fetch();
@@ -44,9 +43,9 @@ $stmtCategories = $db->prepare("
     SELECT c.*, COALESCE(tt.terpakai, 0) AS terpakai
     FROM ticket_categories c
     LEFT JOIN (
-        SELECT ticket_category_id, COUNT(*) AS terpakai
-        FROM tickets WHERE event_id = :ticket_event_id AND status_tiket <> 'BATAL'
-        GROUP BY ticket_category_id
+        SELECT t.ticket_category_id, COUNT(*) AS terpakai
+        FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id WHERE t.event_id=:ticket_event_id AND " . PaymentHelper::OCCUPIED_SQL . "
+        GROUP BY t.ticket_category_id
     ) tt ON tt.ticket_category_id = c.id
     WHERE c.event_id = :event_id
     ORDER BY c.created_at ASC, c.id ASC
@@ -67,7 +66,7 @@ if ($isGuest && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
 
 $sisaKuota = max(0, (int) $event['kuota'] - (int) $event['total_pendaftar']);
 $eventTerbuka = $event['status_verifikasi'] === 'TERBIT'
-    && strtotime($event['tanggal_selesai']) > time();
+    && strtotime($event['tanggal_mulai']) > time() && strtotime($event['tanggal_selesai']) > time();
 
 // Kategori yang masih punya kursi; kategori pertama yang tersedia dipilih secara bawaan
 $sisaKategori = [];

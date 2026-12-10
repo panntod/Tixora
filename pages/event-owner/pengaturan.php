@@ -64,18 +64,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete_account') {
-        $stmt = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')");
+        $stmt = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')");
         $stmt->execute(['id' => $owner['id']]);
         $aktif = (int) $stmt->fetchColumn();
         if ($aktif > 0) {
             $errorMsg = "Penyelenggara tidak dapat dihapus karena masih memiliki {$aktif} acara aktif. Hapus draf atau batalkan acara terlebih dahulu (tab Pengaturan pada acara).";
         } else {
             try {
-                $stmt = $db->prepare('SELECT foto_profil FROM users WHERE id = :id');
-                $stmt->execute(['id' => $owner['id']]);
-                $foto = (string) $stmt->fetchColumn();
-                $db->prepare('DELETE FROM users WHERE id = :id')->execute(['id' => $owner['id']]);
-                EventHelper::deletePoster($foto);
+                $db->prepare('UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL')->execute(['id' => $owner['id']]);
                 $_SESSION = [];
                 if (ini_get('session.use_cookies')) {
                     $p = session_get_cookie_params();

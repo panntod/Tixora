@@ -52,7 +52,7 @@ $lockedUntil = (int) ($_SESSION['login_locked_until'] ?? 0);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = filter_var($_POST['email'] ?? '', FILTER_VALIDATE_EMAIL);
-    $password = $_POST['password'] ?? '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
     if (!ViewHelper::checkCsrf()) {
         $errorMessage = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
@@ -60,11 +60,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errorMessage = 'Terlalu banyak percobaan gagal. Coba lagi dalam ' . ($lockedUntil - time()) . ' detik.';
     } elseif (!$email || !$password) {
         $errorMessage = 'Email dan kata sandi wajib diisi.';
+    } elseif (!MailHelper::allowLogin($db,(string)$email)) {
+        $errorMessage = 'Terlalu banyak percobaan masuk. Coba lagi dalam beberapa menit.';
     } else {
         $stmt = $db->prepare("
             SELECT u.* 
             FROM users u 
-            WHERE u.email = :email
+            WHERE u.email = :email AND u.deleted_at IS NULL
         ");
         $stmt->execute(['email' => $email]);
         $user = $stmt->fetch();
@@ -84,11 +86,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMessage = 'Pengajuan akun Anda sedang ditinjau admin. Anda dapat masuk setelah akun disetujui.';
         } elseif (($user['status_pengajuan'] ?? null) === 'DITOLAK') {
             $errorMessage = 'Pengajuan akun Anda ditolak. Alasan: ' . ($user['alasan_penolakan_akun'] ?? 'Tidak memenuhi persyaratan.');
-        } elseif (!AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false)) {
+        } elseif (!AuthHelper::accountAllowed($user)) {
             $errorMessage = 'Akun Anda ditangguhkan. Alasan: ' . ($user['alasan_suspensi'] ?? 'Kebijakan Admin.');
         } else {
             $afterLogin = $_SESSION['after_login'] ?? null;
             session_regenerate_id(true);
+            AuthHelper::bindSession($user);
             unset($_SESSION['csrf_token']);
             unset($_SESSION['login_failed'], $_SESSION['login_locked_until'], $_SESSION['after_login'], $_SESSION['tujuan_login']);
             $_SESSION['user'] = [

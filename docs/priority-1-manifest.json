@@ -1,0 +1,313 @@
+{
+  "baseline": "Tixora-main (21).zip",
+  "baseline_sha256": "7b3fdb1720f5f0e5a4712102beff19e3117958f46bcc860524436f423008d681",
+  "baseline_file_count": 182,
+  "baseline_migrations": [
+    "001_database.sql",
+    "002_payment.sql",
+    "003_constraints.sql",
+    "004_hapus_roles_kode.sql",
+    "005_jadwal_penjualan_tiket.sql",
+    "006_soft_delete_and_snapshot.sql",
+    "007_fk_constraints.sql",
+    "008_remove_published_status.sql",
+    "009_password_changed_at.sql",
+    "010_rate_limits.sql",
+    "011_admin_notification_state.sql",
+    "012_pengajuan_akun_penyelenggara.sql",
+    "013_nama_penyelenggara_event.sql",
+    "014_p0_payment_ticket_integrity.sql",
+    "015_ticket_checkin_audit.sql",
+    "016_event_status_audit.sql",
+    "017_account_application_audit_and_query_indexes.sql",
+    "018_rundown_committee_snapshot.sql",
+    "019_event_owner_operation_audit.sql",
+    "020_spatial_event_locations.sql",
+    "021_database_integrity_hardening.sql",
+    "022_event_location_editing.sql"
+  ],
+  "required_migration": "022_event_location_editing.sql",
+  "migration_added": null,
+  "new_files": [
+    "api/helpers/ConfigHelper.php",
+    "bin/check-config.php",
+    "bin/create-admin.php",
+    "bin/maintenance.php",
+    "bin/seed-demo.php",
+    "bin/sql/check_integrity.sql",
+    "bin/test-critical-hardening-db.php",
+    "bin/test-critical-hardening.php",
+    "docs/priority-1-critical-hardening.md",
+    "docs/priority-1-manifest.json"
+  ],
+  "modified_files": [
+    ".env.example",
+    "Dockerfile",
+    "api/config/Database.php",
+    "api/controllers/AuthController.php",
+    "api/controllers/OwnerController.php",
+    "api/controllers/ScannerController.php",
+    "api/controllers/UserController.php",
+    "api/helpers/AuthHelper.php",
+    "api/helpers/EnvHelper.php",
+    "api/helpers/EventHelper.php",
+    "api/helpers/EventWorkflowHelper.php",
+    "api/helpers/MailHelper.php",
+    "api/helpers/PaymentHelper.php",
+    "api/helpers/SchemaHelper.php",
+    "api/helpers/SpatialHelper.php",
+    "api/helpers/TicketLinkHelper.php",
+    "api/helpers/ViewHelper.php",
+    "api/index.php",
+    "api/models/Ticket.php",
+    "bin/migrate.php",
+    "docker-compose.yml",
+    "docker/apache.conf",
+    "docker/docker-entrypoint.sh",
+    "docs/environment.md",
+    "index.php",
+    "pages/admin/detail-pengguna.php",
+    "pages/event-owner/acara-saya.php",
+    "pages/event-owner/buat-acara/buat-acara-tiket.php",
+    "pages/event-owner/event-layout.php",
+    "pages/event-owner/index.php",
+    "pages/event-owner/pengaturan.php",
+    "pages/user/akun.php",
+    "pages/user/atur-ulang-kata-sandi.php",
+    "pages/user/detail-acara.php",
+    "pages/user/e-ticket.php",
+    "pages/user/jelajah-acara.php",
+    "pages/user/konfirmasi.php",
+    "pages/user/landing-page.php",
+    "pages/user/login.php",
+    "pages/user/lupa-kata-sandi/index.php",
+    "pages/user/pembayaran.php",
+    "pages/user/pendaftaran.php",
+    "pages/user/riwayat-pendaftaran.php",
+    "pages/user/tiket-digital.php",
+    "pages/user/tiket-saya.php"
+  ],
+  "manual_removal": [
+    "api/config/qr_secret.key"
+  ],
+  "automatic_deletions": [],
+  "hash_note": "Manifest self-hash omitted; all other patch paths have SHA-256. ZIP SHA-256 in external verification report/final. No secret key data or secret key hash stored.",
+  "files": {
+    ".env.example": {
+      "baseline_sha256": "e02015bdad55d1022e8dc08a11350e1c4e9e1530b4d17457c991f685c32df32a",
+      "patched_sha256": "cbe43d20562d2c834dc7b0b34837b96c4f06a2a236719bbf081c851399260bfa"
+    },
+    "Dockerfile": {
+      "baseline_sha256": "d5d843b9a179f6e1dd573941ef4a07228932ceb0fabfaf7aacedb10f4fe7d8e0",
+      "patched_sha256": "da9dcc6553f4e17c435f527c74ae4b9dda6569fe7b3d45156735eafe2e9a5fe3"
+    },
+    "api/config/Database.php": {
+      "baseline_sha256": "ccb6e378230303526b0b34e7d1fca22deca9cad962d01cf11267f767a29591a3",
+      "patched_sha256": "fcc9f90c5c209fb1a2313fa5efe771f6c535868bbf90abc449f54627a4cae482"
+    },
+    "api/controllers/AuthController.php": {
+      "baseline_sha256": "28d24d6ca9c97d705643b2783caa2004ad3e3f1949e0a8515587c43970dd0cf7",
+      "patched_sha256": "46bf64eff7d4dad23c8f7d92d82513b54090bd04a93e0790d1b7032db7f28b5f"
+    },
+    "api/controllers/OwnerController.php": {
+      "baseline_sha256": "8c1a21aa40a4a1be433743f5a3773d866346f53460db0c6293b74e8bee995e3f",
+      "patched_sha256": "f39844e3bed99308aa20d5f25ac3fdc89580d83df4724443741de7c11a7bd50b"
+    },
+    "api/controllers/ScannerController.php": {
+      "baseline_sha256": "9e7496d101434d69cdbab592378bb12399d227c91493ce3774bec6cc0d11c0ac",
+      "patched_sha256": "0d8d4a749026a40f863a3a963392989c39349c76321f152c66441f9a689cdffd"
+    },
+    "api/controllers/UserController.php": {
+      "baseline_sha256": "9e7599947e3e1a8184ce7c210b980de46d8bc2d4223faaf47a994a5cc0a4a95c",
+      "patched_sha256": "bac234fb2b1402baf7e408b1f99c61e275b8e4968e71da6ac57ca63cc3497782"
+    },
+    "api/helpers/AuthHelper.php": {
+      "baseline_sha256": "f569c266def37a871472fb1452dd3122ede159d4c8da42e8fcb6287adeb9ab0c",
+      "patched_sha256": "b042f26e7bc4dac65577b63c67ecb66b11cb47ae358cbb69b36a061eef3b5147"
+    },
+    "api/helpers/ConfigHelper.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "804250f110a717f21df05983344e7236ea16404fb529b474c95fbe1c3d0343b0"
+    },
+    "api/helpers/EnvHelper.php": {
+      "baseline_sha256": "9243e8f02142ed86b20097f1138c2b8b1a13327568ae4f0b20cc3bc3cbd2344f",
+      "patched_sha256": "9581532abd3daefc997660cec719689c962dab6059358bff9d13ca27677c2894"
+    },
+    "api/helpers/EventHelper.php": {
+      "baseline_sha256": "21b6652501c3adcb8018b2ab8ad3dc25844abee5538c8164cd6145f7b2cd8d10",
+      "patched_sha256": "96e4765d8eaabed5d83de0dbda28f0d20676a8301ecbd447142f51e57b17067e"
+    },
+    "api/helpers/EventWorkflowHelper.php": {
+      "baseline_sha256": "3f4520d9183f9750128a78aff902d2f04831f885360134b054034bc83732f153",
+      "patched_sha256": "e5e11c3da0b5d931f67da8b6101194c1457351260dc9ce3818a86435ba05f834"
+    },
+    "api/helpers/MailHelper.php": {
+      "baseline_sha256": "d2da2b413eabd6f2a3f55e8ef9adaf708845e2b40203b3f54328fe684d4ed9cf",
+      "patched_sha256": "ab4819739b1e17d3fab749fe014f4d128305f748ecd8a1b254937057b3bc9962"
+    },
+    "api/helpers/PaymentHelper.php": {
+      "baseline_sha256": "468062ce226a8fb95ece08c7c3f3c8915a856e96694b8585d8f406ba2e61accf",
+      "patched_sha256": "f85315c37827fa1405b54acef37628402aed0d7b8ebea849a83906bbc7e6b6fe"
+    },
+    "api/helpers/SchemaHelper.php": {
+      "baseline_sha256": "defa8a520e960c123df373f9cb49ee7530442d34c905abff692c32a8c95e9ff1",
+      "patched_sha256": "cbea65741c27193e5692d3b08837fe5cf679a4afa35aec7dfbbde47ff7f9dae3"
+    },
+    "api/helpers/SpatialHelper.php": {
+      "baseline_sha256": "2a5255a7bb756d90aededa76ab807397bec8a56d4caf121a840918ec8c84d8b6",
+      "patched_sha256": "042a896cdde8bdd7d687975a0d6b451e1f198288c8cc8756fa29e12469285f25"
+    },
+    "api/helpers/TicketLinkHelper.php": {
+      "baseline_sha256": "f8a847399764b0f56c52d4fc5b005764d0740b36b960972b297f26126044e19f",
+      "patched_sha256": "4927a859a8aab02a894ad4acbcf8fa9a88c83f309584673764cf6a2e1f2bda30"
+    },
+    "api/helpers/ViewHelper.php": {
+      "baseline_sha256": "fdf486663da46cd9d660765b5246d6996112f3f5979e02d75dcb470185fd7e53",
+      "patched_sha256": "0df83a5efcb4d9d5e33a48ad733b94d4bb01d9e054e61ac5a7f6a5c71e7949cc"
+    },
+    "api/index.php": {
+      "baseline_sha256": "1e02b82f1df1183418b7a2de7d5ae54132e2eebba23376aa7ee6c55548998384",
+      "patched_sha256": "d0f2a9429bb8d5964dd9cb34e8f0bdcaaab81c8e0e3218998f296a5f2071a4b6"
+    },
+    "api/models/Ticket.php": {
+      "baseline_sha256": "dca038545d43f76456d57073e2e3c2bd51baaf07a7b52b70e0af2e8e6c6a29b8",
+      "patched_sha256": "035137a5331b25ef4f68c013b654db233491af57a03445dac060af5dc375f210"
+    },
+    "bin/check-config.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "c32f263b8c6a4f26cd989299594f49722ba1fa94f5d2997f469b42debe0c251f"
+    },
+    "bin/create-admin.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "f5ab30f099fbd1ac1448dcfe22dc1bd160fb36d3a09d11fa5aff0851ed8fd158"
+    },
+    "bin/maintenance.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "5d58fc978ba71c66d82d6db6638a8252349ece5b46e266eb388a9e657e99ac3f"
+    },
+    "bin/migrate.php": {
+      "baseline_sha256": "b8370dc68ea2e974d4f179aa89e2efc11b52f3f8d95d99f8951723eb17071a51",
+      "patched_sha256": "d878989ca2672c6a619ef573585d4c4ba02012fa15d91e1a27c8cea4a55d804f"
+    },
+    "bin/seed-demo.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "c0c390d537d87d2d5ec2316ae9c1285fc7d8a545f60ed5a3a42bcf0fad3e1197"
+    },
+    "bin/sql/check_integrity.sql": {
+      "baseline_sha256": null,
+      "patched_sha256": "15e02c33298eec2cf95e7f185387f94186c25609242c9e9d45532121aba26532"
+    },
+    "bin/test-critical-hardening-db.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "086bcd72b8efcbd3ec7b508a718800af6397f1de3c82d9d7f43b83a1a702e393"
+    },
+    "bin/test-critical-hardening.php": {
+      "baseline_sha256": null,
+      "patched_sha256": "536e5b7f554ad5ec15643825b365750a56787683ca0f9aad0ef0168358e50e54"
+    },
+    "docker-compose.yml": {
+      "baseline_sha256": "2e22a30e490169ea06c18693f8793b3681f0dd1cbc087f5f9d2475abea20487d",
+      "patched_sha256": "5bb4500f3ae994d0e84171f970f04d64e3a512aca7b445f6e058af9e8d083926"
+    },
+    "docker/apache.conf": {
+      "baseline_sha256": "57582342d745202fd97b4b25f8157b4a5a6dc20484ce18628d9fc3e33bd298b2",
+      "patched_sha256": "52b8e66b1f579cf1709bc64ab5be29e58d60301a5e4cacdf870f3e7f48425bd9"
+    },
+    "docker/docker-entrypoint.sh": {
+      "baseline_sha256": "90190f75979527e346d773249529a2505d69c744888ac3b1daff6512ef4e8576",
+      "patched_sha256": "29d690a94aae35bb9725c8735b79101eb624de9f7c09290571ac2f9f34f12d9b"
+    },
+    "docs/environment.md": {
+      "baseline_sha256": "38fb9e99ed7e5e167b9a696dff9fe46ff564c83fc8124e7467ebd0fbd03e7bd6",
+      "patched_sha256": "c7696afc8c48a9c7f1473159d3f6185fcda3879745c5ae594d9746b681800f73"
+    },
+    "docs/priority-1-critical-hardening.md": {
+      "baseline_sha256": null,
+      "patched_sha256": "0bf089c6bbbb8dc2da7fe023b09b4891f0ddc54c3510af473cc10ffdd307ccd6"
+    },
+    "index.php": {
+      "baseline_sha256": "0f4c5df0a76ff25ef284c0cfcc37ae8d174c891dcb84440088a7ed50df880d5d",
+      "patched_sha256": "5ea013a23f0d01f5e5b3fccf10ed10b77bbcfc542d114758043a8977a6c5a6fc"
+    },
+    "pages/admin/detail-pengguna.php": {
+      "baseline_sha256": "3a427fb9c7fc4dcd76cc59d2cd421206391e3c814a2ab170706345a54992fb28",
+      "patched_sha256": "30f7537c35902306c2cd963b396e766171277686852245830e80b2b0d9caf50f"
+    },
+    "pages/event-owner/acara-saya.php": {
+      "baseline_sha256": "6012f98a131513bf9220f0620cfc3504e32b5b72862a5d7be0c0f34e8de8c1b5",
+      "patched_sha256": "5b5b6ebd1bf1268a71359fe9582818a2ac9229c99ff43d23fbe9264b8b2cc11e"
+    },
+    "pages/event-owner/buat-acara/buat-acara-tiket.php": {
+      "baseline_sha256": "e7f0c017bb8a32fa5fd0d5965666fa63db2bff2b4cbfadbeb56ea720aed41adc",
+      "patched_sha256": "53b92b909815027455a99b56e8a3635f3d55de835ab5709dfa23cb814d65d542"
+    },
+    "pages/event-owner/event-layout.php": {
+      "baseline_sha256": "8ee6215eb750677d85855fba66a608389e91ea1b6700f8a7759fc50fde2c49bb",
+      "patched_sha256": "d6767cc36e9c057316d0cad63b3c28b356e99585f0b019c6a5e1ffa6bbabcfd9"
+    },
+    "pages/event-owner/index.php": {
+      "baseline_sha256": "42413679b9a182ef19909e87f0fd302755b1c95d4650dcd3223e8f4c9b2e563b",
+      "patched_sha256": "df1a33f4bf545847d1aceb48be6940885dad997a1e38080deb90efbdfef20d51"
+    },
+    "pages/event-owner/pengaturan.php": {
+      "baseline_sha256": "167ed251c6688f6504220a3936d334867811e1b761a42b66909f14cf129c74a8",
+      "patched_sha256": "1c7d7fc0c98153d62d55b3f9fc39b18bfa1888e3add422296185d35e9f82659e"
+    },
+    "pages/user/akun.php": {
+      "baseline_sha256": "16475220f597a95febe4eeb9be8fcc280e95778c95400ff421efab1919b98256",
+      "patched_sha256": "ebb78f0f77be36cb8dbff148f989c3c3bb06baaf8c3fe04ef45166cbb9413cd6"
+    },
+    "pages/user/atur-ulang-kata-sandi.php": {
+      "baseline_sha256": "ed94a8042e2aef10b588b03af5d33ba571ff8fb41cdaa9e9d29c3b2285ed63b0",
+      "patched_sha256": "8efe6d5b1cbbe18e7ba976f70db80dd704afffc9f88ea84b390e00fdb66dbc8a"
+    },
+    "pages/user/detail-acara.php": {
+      "baseline_sha256": "5a1aab15726e54ce288e4f7bda044f745616e99db0a38401bae3f545d8a4a394",
+      "patched_sha256": "45e94747529cff73d5c2aa7613552c27319cb571285a20d4cdc2ad4eea6fbb54"
+    },
+    "pages/user/e-ticket.php": {
+      "baseline_sha256": "24b6b56f0003eafcf49c2cd2c59b1dbc28c2db62030bef77b43ef9b3e7f96979",
+      "patched_sha256": "74f4f1c1beaad365a3e5eacbb2062b9a3560866f97516cf2686ea5d9288e71a1"
+    },
+    "pages/user/jelajah-acara.php": {
+      "baseline_sha256": "2d6440900b073bb385816966a763436f35deb910583657117d5cbb30750056d8",
+      "patched_sha256": "52948abfba7c6b486cfda150f852d5e1f609485fd6d7cf88498fd1b67331c73e"
+    },
+    "pages/user/konfirmasi.php": {
+      "baseline_sha256": "eec32e7f9379d52ce7724581a3579a7e9d31ab5d0264787d3ecaea4969a30f59",
+      "patched_sha256": "a903d191728eab3a204d5af488f5c9e09bb94c2c93eb0aa6a1ff3360d8e9e68a"
+    },
+    "pages/user/landing-page.php": {
+      "baseline_sha256": "371b8edf96ea99b02623cdbdb1257d9d6977a5cf3d4160c625dd484544bf57f1",
+      "patched_sha256": "3f173720cf9538840a357ee98115f3a1edcf9fd5bda3e751e4902bedfdff00d3"
+    },
+    "pages/user/login.php": {
+      "baseline_sha256": "0e0a81e4041cc53c0a34b29f099206a7b809bce4ad5e7d5a8e4b00408f81b9ed",
+      "patched_sha256": "d47dac567eb8c8679e8fda1efaa4d78a23a22940ca4c15557e890233feef9a73"
+    },
+    "pages/user/lupa-kata-sandi/index.php": {
+      "baseline_sha256": "e7dcab017e3d5a7fd5323164e40296f94b93f76135210c840a9540a804b1cad8",
+      "patched_sha256": "a21a1ba8135a4e07544f1ccb434bed7ac89c707f5392ee527a899884c6885fb9"
+    },
+    "pages/user/pembayaran.php": {
+      "baseline_sha256": "248f5859ed247cf36f806e83629822b6a740fc68ed77abdc27f3687fd2a565d2",
+      "patched_sha256": "074f4573b75fe4364710eec8bec8af98a01b2e98795f761f9f1052a94f7ad027"
+    },
+    "pages/user/pendaftaran.php": {
+      "baseline_sha256": "c5d87c82ed9e70dc4c47118ee90a3e43563998654d162eef49d20ef176e6ee8a",
+      "patched_sha256": "f5b0afae761c84eca6114c45b4fafcad1b42940949dcc0af9c9bbb263e0f179c"
+    },
+    "pages/user/riwayat-pendaftaran.php": {
+      "baseline_sha256": "6ffb74a5e73059c1fc86857e6b7a20514c366da3018dcfa56603f0c4332e072d",
+      "patched_sha256": "c62947cdf33b9321e68ba084a5975f650074c9789151a7754ec91a84a152ed54"
+    },
+    "pages/user/tiket-digital.php": {
+      "baseline_sha256": "ad8d6462f571a75a7577f4af26b247cfcc44e913415017b9fc6a2ac561adeaaf",
+      "patched_sha256": "74096f37ef011e64f0b18aafa9057d5fdd5b7954fc6ebffde6eafbcc30a4a347"
+    },
+    "pages/user/tiket-saya.php": {
+      "baseline_sha256": "ebe1969ec44daf7196f8f6d807d647ae600a7ba69662de8083f4afe4b817f720",
+      "patched_sha256": "f3105cffdc0da76992a6f511374db30514dd4728c42d7eb88ed38606e596adae"
+    }
+  }
+}

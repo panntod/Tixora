@@ -51,15 +51,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($passwordLama === '' || !password_verify($passwordLama, $hashLama)) {
             $errorMsg = 'Kata sandi lama tidak sesuai.';
-        } elseif (strlen($passwordBaru) < 8) {
-            $errorMsg = 'Kata sandi baru minimal 8 karakter.';
+        } elseif (strlen($passwordBaru) < 8 || strlen($passwordBaru) > 72 || str_contains($passwordBaru,"\0")) {
+            $errorMsg = 'Kata sandi baru wajib 8–72 byte.';
         } elseif ($passwordBaru !== $ulangiPassword) {
             $errorMsg = 'Konfirmasi kata sandi baru tidak cocok.';
         } else {
             $hashed = password_hash($passwordBaru, PASSWORD_BCRYPT);
-            $stmt = $db->prepare("UPDATE users SET password = :password, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
-            $stmt->execute(['password' => $hashed, 'id' => $currentUser['id']]);
-            $successMsg = 'Kata sandi berhasil diperbarui.';
+            if (AuthHelper::changePassword($db,$currentUser['id'],$hashLama,$hashed)) $successMsg = 'Kata sandi berhasil diperbarui.';
+            else $errorMsg = 'Kata sandi telah berubah. Login kembali.';
         }
     } elseif ($action === 'delete_account') {
         $role = $currentUser['role'] ?? '';
@@ -69,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Cek event aktif sebelum delete
             $stmtCheck = $db->prepare("
             SELECT COUNT(*) FROM events
-            WHERE owner_id = :id AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')
+            WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')
         ");
             $stmtCheck->execute(['id' => $currentUser['id']]);
             $activeCount = (int) $stmtCheck->fetchColumn();
@@ -79,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 // Lanjut delete di bawah
                 try {
-                    $stmt = $db->prepare("DELETE FROM users WHERE id = :id");
+                    $stmt = $db->prepare("UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL");
                     $stmt->execute(['id' => $currentUser['id']]);
 
                     $_SESSION = [];
@@ -103,7 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } else {
             try {
-                $stmt = $db->prepare("DELETE FROM users WHERE id = :id");
+                $stmt = $db->prepare("UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL");
                 $stmt->execute(['id' => $currentUser['id']]);
 
                 $_SESSION = [];
@@ -160,8 +159,7 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
                     <?php endif; ?>
                     <form method="POST" action="<?= BASE_URL ?>/logout" style="margin:0">
                         <?= ViewHelper::csrfField() ?>
-                        <button type="submit" class="side-link"
-                            style="border:0;background:none;color:#B91C1C;cursor:pointer">Keluar</button>
+                        <button type="submit" class="side-link" style="border:0;background:none;color:#B91C1C;cursor:pointer">Keluar</button>
                     </form>
                 </nav>
 
@@ -196,7 +194,7 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
                                         value="<?= htmlspecialchars($user['nama'] ?? '') ?>" required>
                                 </div>
                                 <div>
-                                    <label class="field-label">Email</label>
+                                    <label class="field-label">Surel (Email)</label>
                                     <input type="email" class="input"
                                         value="<?= htmlspecialchars($user['email'] ?? '') ?>" readonly
                                         style="background:#F8F8FC">

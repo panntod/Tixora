@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $db->beginTransaction();
-                $lock = $db->prepare("SELECT id FROM events WHERE id = :id AND owner_id = :owner AND status_verifikasi IN ('DRAF','DITOLAK') FOR UPDATE");
+                $lock = $db->prepare("SELECT id FROM events WHERE id = :id AND owner_id = :owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
                 $lock->execute(['id' => $event['id'], 'owner' => $owner['id']]);
                 if (!$lock->fetchColumn()) {
                     throw new DomainException('Acara tidak lagi dapat disunting. Muat ulang halaman.');

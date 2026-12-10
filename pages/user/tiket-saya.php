@@ -6,9 +6,9 @@ require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/../../api/helpers/BannerHelper.php';
 $db = ViewHelper::getDb();
 PaymentHelper::ensureSchema($db);
-PaymentHelper::expireOverdue($db);
 
 $currentUser = ViewHelper::requireLogin(AuthHelper::ROLE_USER);
+PaymentHelper::expireOverdue($db);
 
 $successMsg = '';
 $errorMsg = '';
@@ -20,15 +20,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'cance
         try {
             $db->beginTransaction();
             // Urutan kunci: event -> payment -> ticket (sama dengan pembatalan acara).
-            $eventLock = $db->prepare("SELECT e.id, CASE WHEN e.tanggal_mulai > LOCALTIMESTAMP THEN 1 ELSE 0 END AS boleh_batal
+            $eventLock = $db->prepare("SELECT e.id
                 FROM events e JOIN tickets t ON t.event_id=e.id
-                WHERE t.id=:id AND t.user_id=:uid FOR UPDATE OF e");
+                WHERE t.id=:id AND t.user_id=:uid AND e.deleted_at IS NULL AND t.deleted_at IS NULL FOR UPDATE OF e");
             $params = ['id' => $_POST['ticket_id'] ?? '', 'uid' => $currentUser['id']];
             $eventLock->execute($params);
             $ev = $eventLock->fetch();
             if (!$ev) { throw new DomainException('Tiket tidak ditemukan.'); }
-            if ((int) $ev['boleh_batal'] !== 1) { throw new DomainException('Tiket ini tidak dapat dibatalkan.'); }
-            $pay = $db->prepare('SELECT id,status,CASE WHEN batas_waktu < LOCALTIMESTAMP THEN 1 ELSE 0 END AS lewat FROM payments WHERE ticket_id=:id FOR UPDATE');
+            $clock=$db->prepare('SELECT CASE WHEN tanggal_mulai>clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
+            $clock->execute(['id'=>$ev['id']]);
+            if ((int)$clock->fetchColumn() !== 1) { throw new DomainException('Tiket ini tidak dapat dibatalkan.'); }
+            $pay = $db->prepare('SELECT id,status,CASE WHEN batas_waktu <= clock_timestamp()::timestamp THEN 1 ELSE 0 END AS lewat FROM payments WHERE ticket_id=:id FOR UPDATE');
             $pay->execute(['id' => $params['id']]);
             $payment = $pay->fetch();
             $ticket = $db->prepare('SELECT status_tiket,status_kehadiran FROM tickets WHERE id=:id AND user_id=:uid FOR UPDATE');

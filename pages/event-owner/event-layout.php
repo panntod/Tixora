@@ -119,7 +119,7 @@ final class EO
     {
         $id = trim((string) ($_GET['id'] ?? ''));
         if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id)) {
-            $stmt = $db->prepare('SELECT * FROM events WHERE id = :id AND owner_id = :owner');
+            $stmt = $db->prepare('SELECT * FROM events WHERE id = :id AND owner_id = :owner AND deleted_at IS NULL');
             $stmt->execute(['id' => $id, 'owner' => $owner['id']]);
             $event = $stmt->fetch();
             if ($event) {
