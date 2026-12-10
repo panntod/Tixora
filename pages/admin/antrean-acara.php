@@ -69,6 +69,7 @@ $menungguCount = $rawCounts['MENUNGGU_TINJAUAN'] ?? 0;
                     <div>
                         <h1 class="page-title">Antrean Acara</h1>
                         <p class="page-subtitle">Tinjau pengajuan dan moderasi acara sebelum terbit</p>
+                        <a href="<?= BASE_URL ?>/admin/pengajuan-lokasi" class="button secondary-button" style="text-decoration:none;margin-top:12px">Tinjau perubahan lokasi</a>
                     </div>
                 </div>
 

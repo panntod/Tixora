@@ -5,7 +5,9 @@ declare(strict_types=1);
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : __DIR__ . '/../../../api/helpers/BannerHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
+require_once __DIR__ . '/../../api/helpers/EventLocationHelper.php';
 $db = ViewHelper::getDb();
+$locationApprovalSql=EventLocationHelper::approvedAtSql($db);
 PaymentHelper::ensureSchema($db);
 PaymentHelper::expireOverdue($db);
 
@@ -17,7 +19,7 @@ if (!empty($eventId)) {
         ? 'ST_Y(e.location::geometry) AS location_latitude, ST_X(e.location::geometry) AS location_longitude,'
         : 'NULL AS location_latitude, NULL AS location_longitude,';
     $stmt = $db->prepare("
-        SELECT e.*, " . $locationSelect . "
+        SELECT e.*, " . $locationSelect . " {$locationApprovalSql},
                COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama,
                COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
         FROM events e
@@ -34,6 +36,9 @@ if (!$event) {
     header('Location: ' . BASE_URL . '/jelajah-acara?notfound=1');
     exit;
 }
+
+$locationChangedAt=$event['location_changed_at'] ?? null;
+header('Cache-Control: no-store');
 
 $stmtCategories = $db->prepare("
     SELECT c.*, COALESCE(tt.terpakai, 0) AS terpakai
@@ -159,7 +164,7 @@ $gcalUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE'
                     <div class="meta-row">
                         <span><?= $dateFormatted ?></span>
                         <span><?= htmlspecialchars($event['nama_tempat']) ?>,
-                            <?= htmlspecialchars($event['kota']) ?></span>
+                            <?= htmlspecialchars($event['kota']) ?><?php if ($locationChangedAt): ?> · Lokasi diperbarui<?php endif; ?></span>
                         <span>Oleh <?= htmlspecialchars($event['owner_nama']) ?></span>
                     </div>
 
@@ -202,6 +207,7 @@ $gcalUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE'
 
                     <div id="tab-lokasi" class="tab-content" style="display:none">
                         <h2 class="tx-style-050fbb4f52">Lokasi Penyelenggaraan</h2>
+                        <?php if ($locationChangedAt): ?><div class="alert alert-info" role="status">Lokasi resmi diperbarui <?= htmlspecialchars(date('d/m/Y H:i',strtotime($locationChangedAt))) ?> WIB. Gunakan lokasi terbaru di bawah.</div><?php endif; ?>
                         <p class="tx-style-251e645222">
                             <b><?= htmlspecialchars($event['nama_tempat']) ?></b><br>
                             <?= htmlspecialchars($event['kota']) ?>, Indonesia.

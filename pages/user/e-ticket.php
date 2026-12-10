@@ -11,7 +11,9 @@ require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : __DIR__ . '/../../api/helpers/BannerHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/TicketLinkHelper.php' : __DIR__ . '/../../api/helpers/TicketLinkHelper.php';
 
+require_once __DIR__ . '/../../api/helpers/EventLocationHelper.php';
 $db = ViewHelper::getDb();
+$locationApprovalSql=EventLocationHelper::approvedAtSql($db);
 $kode = trim((string) ($_GET['code'] ?? ''));
 $sig = trim((string) ($_GET['s'] ?? ''));
 
@@ -21,7 +23,7 @@ if (TicketLinkHelper::verify($kode, $sig)) {
         SELECT t.*, e.judul_event, e.kategori, e.banner_url,
            e.tanggal_mulai, e.tanggal_selesai,
            e.status_verifikasi AS event_status,
-           e.nama_tempat, u.nama AS user_nama
+           e.nama_tempat, e.kota, u.nama AS user_nama, {$locationApprovalSql}
         FROM tickets t
         JOIN events e ON t.event_id = e.id
         JOIN users u ON t.user_id = u.id
@@ -30,6 +32,8 @@ if (TicketLinkHelper::verify($kode, $sig)) {
     $stmt->execute(['code' => $kode]);
     $ticket = $stmt->fetch() ?: null;
 }
+
+$locationChangedAt=$ticket['location_changed_at'] ?? null;
 
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
@@ -168,7 +172,7 @@ try {
                         </div>
                         <div>
                             <dt>LOKASI</dt>
-                            <dd><?= htmlspecialchars($ticket['nama_tempat']) ?></dd>
+                            <dd><?= htmlspecialchars($ticket['nama_tempat'].', '.$ticket['kota']) ?><?php if ($locationChangedAt): ?><br><small>Lokasi diperbarui <?= htmlspecialchars(date('d/m/Y H:i',strtotime($locationChangedAt))) ?> WIB.</small><?php endif; ?></dd>
                         </div>
                     </dl>
                 </div>

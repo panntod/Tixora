@@ -482,6 +482,9 @@ $routes = [
         'admin/index.php',
 
     // Event Moderation
+    'admin/pengajuan-lokasi' =>
+        'admin/pengajuan-lokasi.php',
+
     'admin/antrean-acara' =>
         'admin/antrean-acara.php',
 

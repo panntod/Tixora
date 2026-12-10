@@ -6,9 +6,10 @@
     const DEFAULT_ATTRIBUTION = '© OpenStreetMap contributors';
 
     function mapOptions(el) {
+        const picker = el.closest('[data-spatial-picker]');
         return {
-            tileUrl: el.dataset.tileUrl || DEFAULT_TILE,
-            attribution: el.dataset.tileAttribution || DEFAULT_ATTRIBUTION
+            tileUrl: el.dataset.tileUrl || (picker && picker.dataset.tileUrl) || DEFAULT_TILE,
+            attribution: el.dataset.tileAttribution || (picker && picker.dataset.tileAttribution) || DEFAULT_ATTRIBUTION
         };
     }
 
@@ -17,10 +18,15 @@
         el.dataset.mapReady = '1';
         const map = L.map(el, { scrollWheelZoom: false }).setView(center || DEFAULT_CENTER, zoom || 5);
         const cfg = mapOptions(el);
-        L.tileLayer(cfg.tileUrl, {
+        const tileLayer = L.tileLayer(cfg.tileUrl, {
             maxZoom: 19,
             attribution: cfg.attribution
         }).addTo(map);
+        tileLayer.on('tileerror', function () {
+            const picker = el.closest('[data-spatial-picker]');
+            const status = picker && picker.querySelector('[data-spatial-status]');
+            if (status) status.textContent = 'Peta dasar gagal dimuat. Anda masih dapat mengisi koordinat manual.';
+        });
         return map;
     }
 
@@ -69,7 +75,8 @@
 
             const lat = numberInput(latInput);
             const lng = numberInput(lngInput);
-            const map = makeMap(mapEl, lat !== null && lng !== null ? [lat, lng] : DEFAULT_CENTER, lat !== null && lng !== null ? 16 : 12);
+            const validInitial = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+            const map = makeMap(mapEl, validInitial ? [lat, lng] : DEFAULT_CENTER, validInitial ? 16 : 12);
             if (!map) return;
 
             let marker = null;
@@ -89,7 +96,7 @@
                         syncPicker(picker, marker, map, latInput, lngInput, status);
                         marker = picker._spatialMarker;
                         const la = numberInput(latInput), lo = numberInput(lngInput);
-                        if (la !== null && lo !== null) map.setView([la, lo], Math.max(map.getZoom(), 15));
+                        if (la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) map.setView([la, lo], Math.max(map.getZoom(), 15));
                     });
                 });
                 const clear = picker.querySelector('[data-spatial-clear]');
@@ -148,7 +155,7 @@
                                     syncPicker(picker, marker, map, latInput, lngInput, status);
                                     marker = picker._spatialMarker;
                                     map.setView([Number(result.latitude), Number(result.longitude)], 17);
-                                    status.textContent = 'Titik hasil pencarian dipilih. Pastikan marker tepat pada gedung/venue sebelum menyimpan.';
+                                    if (status) status.textContent = 'Titik hasil pencarian dipilih. Pastikan marker tepat pada gedung/venue sebelum menyimpan.';
                                     geocodeResults.replaceChildren();
                                 });
                                 geocodeResults.appendChild(option);
@@ -378,7 +385,7 @@
 
     function clusterMarkers(map, group, features, baseUrl) {
         const signature = map.getZoom() + '|' + features.map(function (f) {
-            return (f.properties && f.properties.id) + '@' + f.geometry.coordinates.join(',');
+            return JSON.stringify([f.geometry.coordinates, f.properties || {}]);
         }).join(';');
         if (group._clusterSignature === signature) return;
         group._clusterSignature = signature;
@@ -475,6 +482,8 @@
             const category = el.dataset.category || '';
             let activeFeatures = [];
             let loadHandle = null;
+            let viewportSequence = 0;
+            const heatToggle = scope.querySelector('[data-spatial-heat-toggle]');
             let currentLocationMarker = null;
             const heatCanvas = document.createElement('canvas');
             heatCanvas.className = 'spatial-heat-canvas';
@@ -482,23 +491,33 @@
             el.appendChild(heatCanvas);
 
             async function loadViewport() {
+                const sequence = ++viewportSequence;
                 const b = map.getBounds();
                 const params = new URLSearchParams({
                     south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(),
                     search: search, category: category
                 });
                 try {
-                    const response = await fetch(endpoint + '?' + params.toString(), { credentials: 'same-origin' });
+                    const response = await fetch(endpoint + '?' + params.toString(), { credentials: 'same-origin', cache: 'no-store' });
                     const json = await response.json();
                     if (!response.ok || !json.success) throw new Error(json.message || 'Gagal mengambil lokasi event.');
+                    if (sequence !== viewportSequence) return;
                     activeFeatures = pointFeatures(json.data);
                     clusterMarkers(map, group, activeFeatures, baseUrl);
+                    const status = scope.querySelector('[data-spatial-events-status]');
+                    if (status) status.textContent = '';
+                    if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
                 } catch (e) {
+                    if (sequence !== viewportSequence) return;
+                    activeFeatures = [];
+                    clusterMarkers(map, group, activeFeatures, baseUrl);
+                    if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
                     const status = scope.querySelector('[data-spatial-events-status]');
                     if (status) status.textContent = e.message || 'Peta belum dapat dimuat. Coba lagi setelah beberapa saat.';
                 }
             }
             map.on('moveend', function () {
+                ++viewportSequence; // invalidate in-flight response immediately
                 clearTimeout(loadHandle);
                 loadHandle = setTimeout(loadViewport, 180);
             });
@@ -506,7 +525,7 @@
             // bukan peta seluruh Indonesia yang kosong.
             async function fitToAllEvents() {
                 try {
-                    const response = await fetch(endpoint + '?' + new URLSearchParams({ search: search, category: category }).toString(), { credentials: 'same-origin' });
+                    const response = await fetch(endpoint + '?' + new URLSearchParams({ search: search, category: category }).toString(), { credentials: 'same-origin', cache: 'no-store' });
                     const json = await response.json();
                     if (!response.ok || !json.success) throw new Error(json.message || 'Gagal mengambil lokasi event.');
                     const all = pointFeatures(json.data);
@@ -525,8 +544,8 @@
                 }
             }
             fitToAllEvents().then(loadViewport);
+            window.addEventListener('focus', function () { clearTimeout(loadHandle); loadViewport(); });
 
-            const heatToggle = scope.querySelector('[data-spatial-heat-toggle]');
             if (heatToggle) heatToggle.addEventListener('change', function () {
                 heatCanvas.style.display = heatToggle.checked ? 'block' : 'none';
                 if (heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
@@ -543,13 +562,14 @@
             let selectingOrigin = false;
 
             async function searchAround(latitude, longitude, sourceLabel) {
+                ++viewportSequence; clearTimeout(loadHandle);
                 if (nearbyButton) nearbyButton.disabled = true;
                 if (selectOriginButton) selectOriginButton.disabled = true;
                 if (nearbyStatus) nearbyStatus.textContent = 'Mencari event dalam radius pilihan…';
                 try {
                     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
                     const response = await fetch(baseUrl + '/api/spatial/nearby', {
-                        method: 'POST', credentials: 'same-origin',
+                        method: 'POST', credentials: 'same-origin', cache: 'no-store',
                         headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
                         body: JSON.stringify({
                             latitude: latitude,

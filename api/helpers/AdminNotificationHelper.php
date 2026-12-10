@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/AuthHelper.php';
 require_once __DIR__ . '/AccountApplicationHelper.php';
+require_once __DIR__ . '/EventLocationHelper.php';
 
 /**
  * Notifikasi admin.
@@ -131,6 +132,19 @@ final class AdminNotificationHelper
                     'pesan'    => $r['asal'] . ' menunggu persetujuan.',
                     'waktu'    => (string) $r['diajukan_pada'],
                     'tautan'   => '/admin/permohonan-akun?status=MENUNGGU',
+                ];
+            }
+        }
+
+        // Pengajuan lokasi tidak mengubah antrean lifecycle acara.
+        if (EventLocationHelper::ready($db)) {
+            $locationQueue=$db->query("SELECT COUNT(*) AS jml, MAX(requested_at) AS terbaru FROM event_location_requests WHERE status='MENUNGGU'")->fetch(PDO::FETCH_ASSOC);
+            if ((int)$locationQueue['jml']>0) {
+                $pinned[]=[
+                    'id'=>'antrean-lokasi','kategori'=>'PERLU_TINDAKAN','tingkat'=>'PENTING','aktif'=>true,
+                    'judul'=>$locationQueue['jml'].' pengajuan perubahan lokasi menunggu',
+                    'pesan'=>'Tinjau lokasi baru; lokasi resmi belum berubah. Pengajuan kedaluwarsa dapat ditolak.',
+                    'waktu'=>(string)$locationQueue['terbaru'],'tautan'=>'/admin/pengajuan-lokasi',
                 ];
             }
         }

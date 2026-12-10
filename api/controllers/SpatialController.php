@@ -20,6 +20,7 @@ final class SpatialController
     /** GET /api/spatial/events — GeoJSON for the current map viewport. */
     public function getPublicEvents(): void
     {
+        header('Cache-Control: no-store');
         $this->enforceIpRateLimit('spatial_events', 120, 1);
         if ((isset($_GET['search']) && !is_scalar($_GET['search'])) || (isset($_GET['category']) && !is_scalar($_GET['category']))) {
             ApiResponse::error('Filter pencarian tidak valid.', 'INVALID_FILTER', null, 422);
@@ -104,6 +105,7 @@ final class SpatialController
     /** POST /api/spatial/nearby — coordinates are sent in the body, not the URL or stored. */
     public function findNearbyEvents(): void
     {
+        header('Cache-Control: no-store');
         $this->enforceIpRateLimit('spatial_nearby', 30, 60);
         $input = json_decode((string) file_get_contents('php://input'), true);
         if (!is_array($input)) {

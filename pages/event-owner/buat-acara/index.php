@@ -5,6 +5,8 @@ require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../../api/helpers/EventHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
 
+require_once __DIR__ . '/../../../api/helpers/EventLocationHelper.php';
+
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 
@@ -48,7 +50,7 @@ $topError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $aksi = ($_POST['aksi'] ?? '') === 'draf' ? 'draf' : 'lanjut';
 
-    if (!ViewHelper::checkCsrf()) {
+    if (!AuthHelper::verifyCsrfRequest()) {
         $topError = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } else {
         foreach ($fields as $f) {
@@ -107,9 +109,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $lock = $db->prepare("SELECT id FROM events WHERE id=:id AND owner_id=:owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
                         $lock->execute(['id'=>$event['id'], 'owner'=>$owner['id']]);
                         if (!$lock->fetchColumn()) { throw new DomainException('Acara tidak lagi dapat disunting. Muat ulang halaman.'); }
+                        EventLocationHelper::updateDraft($db,(string)$event['id'],(string)$owner['id'],[
+                            'nama_tempat'=>$val['nama_tempat'],'kota'=>$val['kota'],
+                            'latitude'=>array_key_exists('latitude',$_POST)?$_POST['latitude']:'', 'longitude'=>array_key_exists('longitude',$_POST)?$_POST['longitude']:'',
+                            'confirm_same_point'=>$_POST['confirm_same_point'] ?? '',
+                        ],$_POST['location_revision'] ?? null,$aksi==='draf');
+                        unset($params['tempat'],$params['kota'],$params['latitude'],$params['longitude'],$params['has_location']);
                         $sql = "UPDATE events SET judul_event = :judul, kategori = :kategori, deskripsi = :deskripsi,
-                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_tempat = :tempat, kota = :kota, nama_penyelenggara = :penyelenggara"
-                            . ($hasLocation ? ", location = " . SpatialHelper::pointSql() : "")
+                                    tanggal_mulai = :mulai, tanggal_selesai = :selesai, nama_penyelenggara = :penyelenggara"
                             . ($posterPath ? ", banner_url = :banner" : "")
                             . ", updated_at = CURRENT_TIMESTAMP
                                 WHERE id = :id AND owner_id = :owner";
@@ -181,6 +188,7 @@ EventHelper::renderTop($db, $owner, 1, $event);
 
 <form method="POST" action="" enctype="multipart/form-data" class="stack gap-24" style="width:880px" novalidate>
     <?= ViewHelper::csrfField() ?>
+    <?php if ($event): ?><input type="hidden" name="location_revision" value="<?= $h((string)($event['location_revision'] ?? '')) ?>"><?php endif; ?>
     <?php if ($event): ?><input type="hidden" name="id" value="<?= $h($event['id']) ?>"><?php endif; ?>
     <button type="submit" name="aksi" value="lanjut" style="display:none" tabindex="-1" aria-hidden="true"></button>
 
@@ -286,7 +294,8 @@ EventHelper::renderTop($db, $owner, 1, $event);
                         <p class="help help-error"><?= $h($err('kota')) ?></p><?php endif; ?>
                 </div>
             </div>
-            <div class="spatial-picker" data-spatial-picker data-tile-url="<?= $h(SpatialHelper::tileUrl()) ?>"
+            <?php if ($event): ?><p class="spatial-picker-help"><label><input type="checkbox" name="confirm_same_point" value="1"> Jika hanya mengoreksi teks, saya memastikan titik yang sama masih benar.</label></p><?php endif; ?>
+                <div class="spatial-picker" data-spatial-picker data-tile-url="<?= $h(SpatialHelper::tileUrl()) ?>"
                 data-tile-attribution="<?= $h(SpatialHelper::tileAttribution()) ?>">
                 <div>
                     <label class="field-label">Titik lokasi event (opsional)</label>
