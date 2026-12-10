@@ -7,6 +7,7 @@ require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
 require_once __DIR__ . '/../helpers/EventOperationsHelper.php';
 require_once __DIR__ . '/../helpers/EventAuditHelper.php';
 require_once __DIR__ . '/../helpers/SpatialHelper.php';
+require_once __DIR__ . '/../helpers/EventLocationHelper.php';
 
 /**
  * Controller Modul Event Owner (Penyelenggara Acara) Tixora
@@ -266,13 +267,15 @@ class OwnerController
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
-        $locationChanged = array_key_exists('latitude', $input) || array_key_exists('longitude', $input);
-        try {
-            $coordinates = $locationChanged
-                ? SpatialHelper::parseCoordinates($input['latitude'] ?? '', $input['longitude'] ?? '')
-                : null;
-        } catch (InvalidArgumentException $e) {
-            ApiResponse::error($e->getMessage(), 'INVALID_COORDINATES', null, 422);
+        if (!is_array($input)) {
+            http_response_code(422);
+            echo json_encode(['success'=>false,'message'=>'Data acara tidak valid.']);
+            return;
+        }
+        $locationChanged = (bool) array_intersect(['nama_tempat','namaTempat','kota','latitude','longitude'],array_keys($input));
+        if (array_key_exists('latitude',$input) || array_key_exists('longitude',$input)) {
+            try { SpatialHelper::parseCoordinates($input['latitude'] ?? '',$input['longitude'] ?? ''); }
+            catch (InvalidArgumentException $e) { ApiResponse::error($e->getMessage(),'INVALID_COORDINATES',null,422); }
         }
 
         try {
@@ -281,7 +284,7 @@ class OwnerController
             $stmtCheck = $this->db->prepare("
                 SELECT id, status_verifikasi, kuota
                 FROM events
-                WHERE id = :id AND owner_id = :owner_id
+                WHERE id = :id AND owner_id = :owner_id AND deleted_at IS NULL
                 FOR UPDATE
             ");
             $stmtCheck->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
@@ -345,10 +348,9 @@ class OwnerController
                 return;
             }
 
-            $hasLocation = SpatialHelper::hasLocationColumn($this->db);
-            $locationSql = $hasLocation
-                ? 'location = CASE WHEN CAST(:location_changed AS integer) = 1 THEN ' . SpatialHelper::pointSql() . ' ELSE location END,'
-                : '';
+            if ($locationChanged) {
+                EventLocationHelper::updateDraft($this->db,$eventId,$this->ownerId,$input,$input['location_revision'] ?? null,false,true);
+            }
             $stmt = $this->db->prepare("
                 UPDATE events SET
                     judul_event = COALESCE(:judul_event, judul_event),
@@ -357,10 +359,7 @@ class OwnerController
                     kuota = :kuota,
                     tanggal_mulai = COALESCE(:tanggal_mulai, tanggal_mulai),
                     tanggal_selesai = COALESCE(:tanggal_selesai, tanggal_selesai),
-                    nama_tempat = COALESCE(:nama_tempat, nama_tempat),
-                    kota = COALESCE(:kota, kota),
                     banner_url = COALESCE(:banner_url, banner_url),
-                    {$locationSql}
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND owner_id = :owner_id
             ");
@@ -371,18 +370,10 @@ class OwnerController
                 'kuota' => $newQuota,
                 'tanggal_mulai' => $input['tanggal_mulai'] ?? $input['tanggalMulai'] ?? null,
                 'tanggal_selesai' => $input['tanggal_selesai'] ?? $input['tanggalSelesai'] ?? null,
-                'nama_tempat' => $input['nama_tempat'] ?? $input['namaTempat'] ?? null,
-                'kota' => $input['kota'] ?? null,
                 'banner_url' => $input['banner_url'] ?? $input['bannerUrl'] ?? $input['posterUrl'] ?? null,
                 'id' => $eventId,
                 'owner_id' => $this->ownerId
             ];
-            if ($hasLocation) {
-                $updateParams['location_changed'] = $locationChanged ? 1 : 0;
-                $updateParams['has_location'] = $coordinates !== null ? 1 : 0;
-                $updateParams['latitude'] = $coordinates['latitude'] ?? null;
-                $updateParams['longitude'] = $coordinates['longitude'] ?? null;
-            }
             $stmt->execute($updateParams);
             $changedFields = array_values(array_intersect(
                 ['judul_event', 'judulEvent', 'deskripsi', 'kategori', 'kuota', 'tanggal_mulai', 'tanggalMulai',
@@ -396,6 +387,10 @@ class OwnerController
 
             $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Detail draf acara berhasil diperbarui.']);
+        } catch (DomainException $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            http_response_code(422);
+            echo json_encode(['success'=>false,'message'=>$e->getMessage()]);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();

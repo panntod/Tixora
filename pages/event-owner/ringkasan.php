@@ -37,7 +37,11 @@ $actions = ($isPublished
         : '')
     . (in_array($event['status_verifikasi'], ['DRAF', 'DITOLAK'], true)
         ? '<a href="' . EO::url('edit-informasi', $id) . '" class="button primary-button" style="text-decoration:none;cursor:pointer">Edit informasi acara</a>'
-        : '<a href="' . EO::url('edit-informasi', $id) . '" class="button secondary-button" style="text-decoration:none;cursor:pointer" title="Acara pada status ini tidak dapat diedit">Lihat informasi acara</a>');
+        : '<a href="' . EO::url('edit-informasi', $id) . '" class="button secondary-button" style="text-decoration:none;cursor:pointer" title="Lihat informasi dan ajukan perubahan lokasi jika memenuhi syarat">Lihat informasi acara</a>');
+
+if (in_array($event['status_verifikasi'], ['DRAF','DITOLAK','DISETUJUI','TERBIT'], true)) {
+    $actions .= '<a href="' . EO::url('edit-informasi', $id) . '#lokasi" class="button secondary-button" style="text-decoration:none">Edit lokasi</a>';
+}
 
 $subtitle = EO::badge(EO::eventBadge($event['status_verifikasi'])) . ' &nbsp;<span class="slate" style="font-size:14px">'
     . EO::e(EO::tanggal($event['tanggal_mulai'], true)) . ' · ' . EO::e($event['nama_tempat']) . ', ' . EO::e($event['kota']) . '</span>';

@@ -26,6 +26,9 @@ $menungguCount = (int)($menungguCount ?? 0);
         Antrean acara<span class="count-pill"><?= $menungguCount ?></span>
     </a>
 
+    <a class="side-item <?= $activePage === 'lokasi' ? 'side-item-active' : '' ?>"
+       href="<?= BASE_URL ?>/admin/pengajuan-lokasi">Pengajuan lokasi</a>
+
     <a class="side-item <?= $activePage === 'pengguna' ? 'side-item-active' : '' ?>"
        href="<?= BASE_URL ?>/admin/pengguna">Pengguna</a>
 

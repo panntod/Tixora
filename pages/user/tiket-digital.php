@@ -5,7 +5,9 @@ declare(strict_types=1);
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/BannerHelper.php' : __DIR__ . '/../../../api/helpers/BannerHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/TicketLinkHelper.php' : __DIR__ . '/../../api/helpers/TicketLinkHelper.php';
+require_once __DIR__ . '/../../api/helpers/EventLocationHelper.php';
 $db = ViewHelper::getDb();
+$locationApprovalSql=EventLocationHelper::approvedAtSql($db);
 PaymentHelper::ensureSchema($db);
 PaymentHelper::expireOverdue($db);
 
@@ -17,7 +19,7 @@ $ticketCode = trim($_GET['code'] ?? '');
 $ticket = null;
 if (!empty($ticketId) || !empty($ticketCode)) {
     $stmt = $db->prepare("
-        SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota, u.nama as user_nama
+        SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota, u.nama as user_nama, {$locationApprovalSql}
         FROM tickets t
         JOIN events e ON t.event_id = e.id
         JOIN users u ON t.user_id = u.id
@@ -34,7 +36,7 @@ if (!empty($ticketId) || !empty($ticketCode)) {
 if (!$ticket) {
     // Ambil tiket terbaru milik user
     $stmt = $db->prepare("
-        SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota, u.nama as user_nama
+        SELECT t.*, e.judul_event, e.kategori, e.banner_url, e.tanggal_mulai, e.tanggal_selesai, e.nama_tempat, e.kota, u.nama as user_nama, {$locationApprovalSql}
         FROM tickets t
         JOIN events e ON t.event_id = e.id
         JOIN users u ON t.user_id = u.id
@@ -51,6 +53,9 @@ if (!$ticket) {
 }
 
 // Tiket yang belum dibayar: redirect ke halaman pembayaran
+$locationChangedAt=$ticket['location_changed_at'] ?? null;
+header('Cache-Control: no-store');
+
 if ($ticket['status_tiket'] === 'MENUNGGU_PEMBAYARAN') {
     $stmtOrder = $db->prepare("
         SELECT order_id FROM payments
@@ -161,7 +166,7 @@ $kickerDate = strtoupper(date('D · d M Y', strtotime($ticket['tanggal_mulai']))
                         </div>
                         <div>
                             <dt>LOKASI</dt>
-                            <dd><?= htmlspecialchars($ticket['nama_tempat']) ?></dd>
+                            <dd><?= htmlspecialchars($ticket['nama_tempat'].', '.$ticket['kota']) ?><?php if ($locationChangedAt): ?><br><small>Lokasi diperbarui <?= htmlspecialchars(date('d/m/Y H:i',strtotime($locationChangedAt))) ?> WIB.</small><?php endif; ?></dd>
                         </div>
                     </dl>
                 </div>
