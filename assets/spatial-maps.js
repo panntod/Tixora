@@ -365,7 +365,9 @@
     function pointFeatures(data) {
         return data && Array.isArray(data.features) ? data.features.filter(function (f) {
             return f && f.geometry && f.geometry.type === 'Point' && Array.isArray(f.geometry.coordinates)
-                && Number.isFinite(Number(f.geometry.coordinates[0])) && Number.isFinite(Number(f.geometry.coordinates[1]));
+                && f.geometry.coordinates[0]!==null && f.geometry.coordinates[1]!==null
+                && Number.isFinite(Number(f.geometry.coordinates[0])) && Number.isFinite(Number(f.geometry.coordinates[1]))
+                && Math.abs(Number(f.geometry.coordinates[0]))<=180 && Math.abs(Number(f.geometry.coordinates[1]))<=90;
         }) : [];
     }
 
@@ -427,28 +429,10 @@
     }
 
     function drawHeatmap(map, canvas, features) {
-        if (!canvas) return;
-        const size = map.getSize();
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.max(1, Math.floor(size.x * ratio));
-        canvas.height = Math.max(1, Math.floor(size.y * ratio));
-        canvas.style.width = size.x + 'px';
-        canvas.style.height = size.y + 'px';
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, size.x, size.y);
-        const radius = 34;
-        features.forEach(function (feature) {
-            const xy = feature.geometry.coordinates;
-            const point = map.latLngToContainerPoint([Number(xy[1]), Number(xy[0])]);
-            if (point.x < -radius || point.y < -radius || point.x > size.x + radius || point.y > size.y + radius) return;
-            const gradient = ctx.createRadialGradient(point.x, point.y, 2, point.x, point.y, radius);
-            gradient.addColorStop(0, 'rgba(215, 55, 48, 0.28)');
-            gradient.addColorStop(0.45, 'rgba(242, 135, 52, 0.16)');
-            gradient.addColorStop(1, 'rgba(255, 190, 90, 0)');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(point.x - radius, point.y - radius, radius * 2, radius * 2);
-        });
+        if (!canvas || !window.TixoraHeatmapCore) return;
+        const locations=features.map(f=>({lat:Number(f.geometry.coordinates[1]),lng:Number(f.geometry.coordinates[0]),metrics:{events:1}}));
+        try { return window.TixoraHeatmapCore.renderLeaflet(map,canvas,locations,'events',window.devicePixelRatio); }
+        catch (_) { canvas.width=1;canvas.style.display='none';return null; }
     }
 
     function initSingleLocationMaps() {
@@ -490,10 +474,21 @@
             scope.querySelectorAll('[data-spatial-events-status], [data-spatial-nearby-status]').forEach(el => { el.setAttribute('role','status'); el.setAttribute('aria-live','polite'); });
             const heatToggle = scope.querySelector('[data-spatial-heat-toggle]');
             let currentLocationMarker = null;
-            const heatCanvas = document.createElement('canvas');
-            heatCanvas.className = 'spatial-heat-canvas';
-            heatCanvas.style.cssText = 'position:absolute;inset:0;z-index:350;pointer-events:none;display:none';
-            el.appendChild(heatCanvas);
+            const heatCanvas=heatToggle&&window.TixoraHeatmapCore ? window.TixoraHeatmapCore.createLeafletCanvas(map) : null;
+            const markerToggle=scope.querySelector('[data-spatial-marker-toggle]');
+            const legend=scope.querySelector('[data-spatial-heat-legend]');
+            let heatFrame=0;let moving=false;
+            function refreshHeat(){
+                if(heatFrame)cancelAnimationFrame(heatFrame);
+                heatFrame=requestAnimationFrame(()=>{
+                    heatFrame=0;const enabled=!!(heatToggle&&heatToggle.checked);if(legend)legend.hidden=!enabled;
+                    if(!heatCanvas){if(enabled&&legend)legend.querySelector('[data-spatial-heat-note]').textContent='Renderer belum tersedia.';return;}
+                    if(!enabled||moving){heatCanvas.style.display='none';return;}
+                    const result=drawHeatmap(map,heatCanvas,activeFeatures);
+                    if(legend)legend.querySelector('[data-spatial-heat-note]').textContent=result&&result.groups?'Intensitas relatif terhadap hasil peta yang sedang dimuat, bukan jumlah peserta.':'Tidak ada bobot acara yang dapat divisualisasikan.';
+                });
+            }
+            if(markerToggle)markerToggle.addEventListener('change',()=>{map.closePopup();if(markerToggle.checked)group.addTo(map);else map.removeLayer(group);});
 
             async function loadViewport() {
                 if (radiusMode) return;
@@ -501,6 +496,7 @@
                 const controller = new AbortController();
                 viewportRequest = controller;
                 const sequence = ++viewportSequence;
+                activeFeatures=[];clusterMarkers(map,group,activeFeatures,baseUrl);refreshHeat();
                 const b = map.getBounds();
                 const params = new URLSearchParams({
                     south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(),
@@ -514,14 +510,16 @@
                     activeFeatures = pointFeatures(json.data);
                     clusterMarkers(map, group, activeFeatures, baseUrl);
                     const status = scope.querySelector('[data-spatial-events-status]');
-                    if (status) status.textContent = '';
-                    if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
+                    if (countEl) countEl.textContent='';
+                    if (status) status.textContent=activeFeatures.length+' acara publik pada hasil viewport (maks. 400); '+(activeFeatures.length>=400?'Batas tercapai, perbesar peta untuk hasil lebih rinci.':'');
+                    refreshHeat();
                 } catch (e) {
                     if (sequence !== viewportSequence) return;
                     activeFeatures = [];
                     clusterMarkers(map, group, activeFeatures, baseUrl);
-                    if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
+                    refreshHeat();
                     const status = scope.querySelector('[data-spatial-events-status]');
+                    if (countEl) countEl.textContent='';
                     if (status) status.textContent = e.message || 'Peta belum dapat dimuat. Coba lagi setelah beberapa saat.';
                 }
             }
@@ -540,6 +538,7 @@
                 if (radiusMode) return;
                 if (viewportRequest) viewportRequest.abort();
                 ++viewportSequence; // invalidate in-flight response immediately
+                activeFeatures=[];clusterMarkers(map,group,activeFeatures,baseUrl);refreshHeat();
                 clearTimeout(loadHandle);
                 loadHandle = setTimeout(loadViewport, 180);
             });
@@ -553,7 +552,7 @@
                     const all = pointFeatures(json.data);
                     if (countEl) {
                         countEl.textContent = all.length
-                            ? all.length + ' acara dengan titik lokasi ditampilkan di peta.'
+                            ? all.length + ' acara dengan titik lokasi dimuat untuk tampilan awal (maks. 400; bukan total seluruh acara).'
                             : 'Belum ada acara dengan titik lokasi pada filter ini.';
                     }
                     if (all.length && !radiusMode && !userMoved) {
@@ -568,13 +567,9 @@
             fitToAllEvents().then(loadViewport);
             window.addEventListener('focus', function () { clearTimeout(loadHandle); loadViewport(); });
 
-            if (heatToggle) heatToggle.addEventListener('change', function () {
-                heatCanvas.style.display = heatToggle.checked ? 'block' : 'none';
-                if (heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
-            });
-            map.on('moveend zoomend resize', function () {
-                if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
-            });
+            if(heatToggle)heatToggle.addEventListener('change',refreshHeat);
+            map.on('movestart zoomstart',()=>{moving=true;if(heatCanvas)heatCanvas.style.display='none';});
+            map.on('moveend',()=>{moving=false;refreshHeat();});map.on('zoomend resize',refreshHeat);
 
             const nearbyButton = scope.querySelector('[data-spatial-nearby-button]');
             const selectOriginButton = scope.querySelector('[data-spatial-select-origin]');
@@ -590,6 +585,7 @@
                 ++viewportSequence; clearTimeout(loadHandle);
                 if (nearbyButton) nearbyButton.disabled = true;
                 if (selectOriginButton) selectOriginButton.disabled = true;
+                activeFeatures=[];clusterMarkers(map,group,activeFeatures,baseUrl);refreshHeat();
                 if (nearbyStatus) nearbyStatus.textContent = 'Mencari event dalam radius pilihan…';
                 try {
                     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -619,9 +615,10 @@
                     } else {
                         map.setView(origin, 13);
                     }
-                    if (nearbyStatus) nearbyStatus.textContent = (json.data.count || 0) + ' event ditemukan dalam radius ' + json.data.radius_km + ' km. Titik referensi hanya digunakan untuk pencarian dan tidak disimpan.';
+                    if (countEl) countEl.textContent='Peta memakai hasil pencarian radius.';
+                    if (nearbyStatus) nearbyStatus.textContent = (json.data.count || 0) + ' event dimuat (maks. 100) dalam radius ' + json.data.radius_km + ' km. Titik referensi hanya digunakan untuk pencarian dan tidak disimpan.';
                     if (nearbyResults) renderNearbyResults(nearbyResults, activeFeatures, baseUrl);
-                    if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
+                    refreshHeat();
                 } catch (e) {
                     radiusMode = false;
                     if (currentLocationMarker) { map.removeLayer(currentLocationMarker); currentLocationMarker = null; }
@@ -707,18 +704,17 @@
             if (!map) return;
             const group = L.featureGroup().addTo(map);
             clusterMarkers(map, group, features, el.dataset.baseUrl || '');
-            const canvas = document.createElement('canvas');
-            canvas.style.cssText = 'position:absolute;inset:0;z-index:350;pointer-events:none;display:none';
-            el.appendChild(canvas);
+            const canvas=window.TixoraHeatmapCore?window.TixoraHeatmapCore.createLeafletCanvas(map):null;
             const toggle = document.querySelector('[data-spatial-analytics-heat]');
             function refreshHeat() {
                 if (toggle && toggle.checked) drawHeatmap(map, canvas, features);
             }
             if (toggle) toggle.addEventListener('change', function () {
-                canvas.style.display = toggle.checked ? 'block' : 'none';
+                if(canvas)canvas.style.display = toggle.checked ? 'block' : 'none';
                 refreshHeat();
             });
-            map.on('moveend zoomend resize', refreshHeat);
+            map.on('movestart zoomstart',()=>{if(canvas)canvas.style.display='none';});
+            map.on('moveend resize', refreshHeat);
             map.on('zoomend', function () { clusterMarkers(map, group, features, el.dataset.baseUrl || ''); });
             if (features.length) {
                 map.fitBounds(L.latLngBounds(features.map(f => [Number(f.geometry.coordinates[1]), Number(f.geometry.coordinates[0])])).pad(0.15), { maxZoom: 12 });

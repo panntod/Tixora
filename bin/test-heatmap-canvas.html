@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="id"><meta charset="utf-8"><title>Uji Canvas Heatmap Core (fixture)</title>
+<canvas id="map" width="300" height="200" aria-label="Canvas fixture"></canvas><pre id="result">PENDING</pre>
+<script src="../assets/heatmap-analytics-core.js"></script><script>
+'use strict';
+const canvas=document.getElementById('map'),out=document.getElementById('result'),core=TixoraHeatmapCore;let n=0;
+function check(v,name){if(!v)throw Error(name);n++;}
+const locations=[{lat:80,lng:90,metrics:{events:1,participants:2,attendance:0,occupancy:0,over_capacity_events:0}},{lat:80,lng:210,metrics:{events:2,participants:20,attendance:10,occupancy:120,over_capacity_events:1}}];
+const params={locations,width:300,height:200,zoom:14,projection:(lat,lng)=>({x:lng,y:lat}),dpr:1};
+const px=(x,y)=>Array.from(canvas.getContext('2d').getImageData(x,y,1,1).data);
+try{
+ let r=core.render(canvas,{...params,mode:'events'});check(r.max>0&&px(90,80)[3]>80,'single group visible');
+ const old=px(90,80);core.render(canvas,{...params,mode:'participants'});check(px(90,80).join()!==old.join(),'indicator alters field');
+ core.render(canvas,{...params,mode:'attendance'});check(px(90,80)[3]===0&&px(210,80)[3]>100,'zero attendance omitted');
+ r=core.render(canvas,{...params,mode:'occupancy'});check(r.scale==='fixed'&&px(90,80)[2]>px(90,80)[0]&&px(210,80)[0]>px(210,80)[2],'fixed occupancy colors');
+ core.render(canvas,{...params,locations:[],mode:'events'});check(px(210,80)[3]===0,'empty clears stale');
+ core.render(canvas,{...params,mode:'events',dpr:2});check(canvas.width===600&&canvas.height===400,'DPR scaling');
+ out.textContent='PASS '+n+' Canvas checks';
+}catch(e){out.textContent='FAIL '+e.message;}
+</script></html>

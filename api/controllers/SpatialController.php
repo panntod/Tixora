@@ -17,6 +17,25 @@ final class SpatialController
         $this->db = Database::getInstance()->getConnection();
     }
 
+    /** GET /api/spatial/admin-analytics — complete filtered dataset, never participant identities. */
+    public static function getAdminAnalytics(): void
+    {
+        header('Cache-Control: private, no-store');
+        if (!AuthHelper::isSessionUserActive()) ApiResponse::error('Silakan login kembali.', 'UNAUTHENTICATED', null, 401);
+        if (($_SESSION['user']['role']??null)!==AuthHelper::ROLE_ADMIN) ApiResponse::error('Akses khusus Admin.', 'FORBIDDEN', null, 403);
+        require_once __DIR__.'/../helpers/SpatialAnalyticsHelper.php';
+        if (!SpatialAnalyticsHelper::allowRequest($_SESSION,time())) {
+            session_write_close();header('Retry-After: 60');
+            ApiResponse::error('Terlalu banyak permintaan analitik. Coba lagi dalam satu menit.','RATE_LIMITED',null,429);
+        }
+        session_write_close();
+        try { $filters=SpatialAnalyticsHelper::filters($_GET); }
+        catch(InvalidArgumentException $e) { ApiResponse::error($e->getMessage(),'INVALID_FILTER',null,422); }
+        try { ApiResponse::success('Analitik geografis berhasil dimuat.',SpatialAnalyticsHelper::load(Database::getInstance()->getConnection(),$filters)); }
+        catch(LengthException $e) { ApiResponse::error($e->getMessage(),'FILTER_TOO_BROAD',['limit'=>SpatialAnalyticsHelper::LIMIT],422); }
+        catch(Throwable $e) { AppLogger::error(__CLASS__,__FUNCTION__,$e); ApiResponse::error('Analitik belum dapat dimuat. Coba lagi atau hubungi administrator.','ANALYTICS_UNAVAILABLE',null,503); }
+    }
+
     /** GET /api/spatial/events — GeoJSON for the current map viewport. */
     public function getPublicEvents(): void
     {

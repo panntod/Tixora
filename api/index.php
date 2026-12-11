@@ -117,7 +117,7 @@ $allowedMethods = [
     'admin/stats' => ['GET'], 'admin/event-queue' => ['GET'], 'admin/event-detail' => ['GET'],
     'admin/verify-event' => ['POST', 'PATCH'], 'admin/users' => ['GET'], 'admin/suspend-user' => ['POST', 'PATCH'],
     'admin/notifications' => ['GET'], 'admin/notifications-read' => ['POST', 'PATCH'], 'scanner/scan' => ['POST'],
-    'spatial/events' => ['GET'], 'spatial/nearby' => ['POST'], 'spatial/geocode' => ['POST'],
+    'spatial/admin-analytics' => ['GET'], 'spatial/events' => ['GET'], 'spatial/nearby' => ['POST'], 'spatial/geocode' => ['POST'],
 ];
 $routeKey = $endpoint . '/' . $action;
 if (isset($allowedMethods[$routeKey]) && !in_array($method, $allowedMethods[$routeKey], true)) {
@@ -237,7 +237,12 @@ switch ($endpoint) {
         break;
 
     case 'spatial':
-        // Endpoint baca-saja: hanya event yang boleh dipublikasikan yang dikirim ke peta publik.
+        // Admin analytics verifies session before opening its analytics connection.
+        if ($action === 'admin-analytics' && $method === 'GET' && $param === null) {
+            SpatialController::getAdminAnalytics();
+            break;
+        }
+        // Public endpoints only expose published events.
         $spatialController = new SpatialController();
         if ($action === 'events' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             $spatialController->getPublicEvents();

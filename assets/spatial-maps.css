@@ -157,3 +157,17 @@
     .admin-map-aside, .admin-map--compact .admin-map-aside { max-height: 320px; }
     .admin-map .admin-map-canvas { height: 420px; }
 }
+/* Analytics controls, scoped to existing spatial components. */
+.heatmap-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:12px 0;align-items:end}
+.heatmap-filters label{display:grid;gap:4px;font-size:12px;font-weight:600;min-width:0}
+.heatmap-filters .input{width:100%;min-width:0;box-sizing:border-box}
+.heatmap-filter-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.heatmap-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
+.heatmap-metric{border:1px solid #e2e4ef;border-radius:8px;padding:10px;display:grid;gap:4px}
+.heatmap-metric span{font-size:12px;color:#69708a}.heatmap-metric strong{font-size:20px;overflow-wrap:anywhere}
+.heatmap-legend{margin:12px 0;max-width:460px}.heatmap-legend[hidden]{display:none}
+.heatmap-gradient{height:12px;margin:6px 0;background:linear-gradient(90deg,#2563eb,#16a34a,#facc15,#f97316,#dc2626);border-radius:5px}
+.heatmap-scale{font-size:12px;white-space:normal}.heatmap-rank{margin-top:16px}.heatmap-rank h3{font-size:15px;margin:6px 0}
+.heatmap-table-wrap{overflow:auto}.heatmap-table-wrap table{width:100%;min-width:460px}.heatmap-table-wrap td{overflow-wrap:anywhere}
+
+.heatmap-metric-active{border:2px solid #5b6ef0;padding:9px}

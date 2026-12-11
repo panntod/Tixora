@@ -18,7 +18,8 @@ $petaHeat = (bool) ($petaHeat ?? false);
         </div>
         <div class="spatial-toolbar">
             <?php if ($petaHeat): ?>
-                <label class="spatial-check"><input type="checkbox" data-spatial-heat-toggle> Heatmap</label>
+                <label class="spatial-check"><input type="checkbox" data-spatial-marker-toggle checked> Marker</label>
+                <label class="spatial-check"><input type="checkbox" data-spatial-heat-toggle> Heatmap kepadatan acara</label>
             <?php endif; ?>
             <label class="field" style="font-size:13px">Radius
                 <select class="input" data-spatial-radius>
@@ -36,6 +37,7 @@ $petaHeat = (bool) ($petaHeat ?? false);
         </div>
     </div>
     <p class="spatial-status" data-spatial-count aria-live="polite"></p>
+    <p class="spatial-status" data-spatial-events-status aria-live="polite"></p>
     <p class="spatial-status" data-spatial-nearby-status aria-live="polite"></p>
     <div class="tixora-map tixora-map--explore" data-spatial-events-map
         data-base-url="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>"
@@ -47,6 +49,9 @@ $petaHeat = (bool) ($petaHeat ?? false);
         aria-label="Peta lokasi acara"></div>
     <div class="spatial-legend"><span><i class="spatial-dot"></i>Lokasi acara</span><span>Angka pada lingkaran =
             beberapa acara berdekatan</span></div>
+    <?php if ($petaHeat): ?>
+    <div class="heatmap-legend" data-spatial-heat-legend hidden><strong>Kepadatan acara publik</strong><div class="heatmap-gradient"></div><div class="heatmap-scale">Rendah · Sedang · Tinggi</div><p class="spatial-map-note" data-spatial-heat-note></p></div>
+    <?php endif; ?>
     <div class="spatial-nearby-results" data-spatial-nearby-results></div>
     <p class="spatial-map-note">Lokasi perangkat hanya dipakai saat Anda menekan tombol pencarian sekitar.</p>
 </section>

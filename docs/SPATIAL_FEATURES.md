@@ -189,13 +189,15 @@ All endpoints use prepared PDO statements. Errors return safe API envelopes and 
 
 - Public detail (`/detail-acara?id=...`): single marker and Google Maps directions. If no coordinates exist, a non-error message explains that the organizer has not added a point.
 - Public discovery (`/jelajah-acara`): viewport event markers, simple client-side clustering, radius selector, and Nearby Events results. Existing `sortBy=terdekat` continues to mean nearest event schedule (time), not geographic proximity.
-- Admin (`/admin/sebaran-spasial`): mapped/unmapped coverage for `TERBIT` and `SELESAI`, top-city summary, cluster map, and visual density heat overlay. Map sample is capped at 1,000 points per page; city summary counts the full selected status scope.
+- Admin (`/admin/sebaran-spasial`, dan peta pada dashboard): analitik empat indikator, filter server-side, marker clustering, legenda dinamis, ringkasan seluruh hasil filter, statistik viewport, peringkat kelompok koordinat dan distribusi kota. Filter status default seluruh tujuh status sah non-soft-deleted. Permintaan yang melebihi 2.000 acara ditolak dengan pesan mempersempit filter, bukan menampilkan total sampel.
+- User (`/peta-acara`): heatmap kepadatan acara publik opsional; marker dapat ditampilkan secara independen. Batas existing tetap 400 hasil viewport dan 100 hasil radius. Indikator peserta, kuota dan kehadiran internal tidak dikirim ke browser User.
+- Event Owner: tidak ditambahkan dashboard geografis baru; endpoint analitik Admin tidak dapat diakses Owner. Fitur lokasi dan editing existing tetap berlaku.
 
-The heat overlay represents relative event point concentration in the currently selected map, not participant volume or a statistical choropleth.
+Indikator berbasis jumlah memakai intensitas logaritmik relatif terhadap viewport. Keterisian memakai titik warna tetap 0–100% dengan agregasi berbobot kapasitas untuk koordinat identik; N/A tidak digambar. Statistik historis menggunakan lokasi resmi terakhir pada `events.location`, bukan lokasi yang menunggu persetujuan atau rekonstruksi historis. Lihat [laporan final heatmap](heatmap-enhancement.md) untuk definisi, batas, API, testing, dan rollback.
 
 ## 9. Security and privacy
 
-- Map endpoint never returns DRAF, MENUNGGU_TINJAUAN, DITOLAK, BATAL, or other unpublished event statuses.
+- Public map endpoints never return DRAF, MENUNGGU_TINJAUAN, DITOLAK, BATAL, or other unpublished event statuses. Admin analytics endpoint requires a live Admin session and may return those statuses within the authorized filtered scope.
 - Only the Event Owner can geocode and edit event location; existing ownership checks are preserved.
 - Input coordinates and radius are revalidated by the API/helper.
 - User geolocation is requested only after a button click and browser permission; participant can also select an arbitrary origin point on the map without sharing device location. HTTPS is required by browsers for device geolocation.

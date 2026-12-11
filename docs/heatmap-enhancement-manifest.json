@@ -1,0 +1,169 @@
+{
+  "baseline": "Tixora-main (22).zip",
+  "baseline_sha256": "d501fd38a9ebe3e134f8ebe1b34dae96e2631b7dbab47f14eaa080c3dca7718c",
+  "preliminary": "TIXORA_Geospatial_Analytics_Heatmap_Core_Preliminary.zip",
+  "preliminary_sha256": "9aa9cb854992656e005856528e805e3dd794cc85678c7eb7e76d5ec113d9d600",
+  "preliminary_hashes_verified": 6,
+  "migration_files_unchanged": true,
+  "new_count": 12,
+  "modified_count": 11,
+  "file_count": 23,
+  "deleted_paths": [],
+  "manifest_self_hash_excluded": "docs/heatmap-enhancement-manifest.json",
+  "files": [
+    {
+      "path": "api/controllers/SpatialController.php",
+      "status": "modified",
+      "sha256_before": "25aa898b80ef445753587aa0d403ee5e8eb5517dbed1003d1b4ce65e7820586b",
+      "sha256_after": "0f7d4dac6a0493b7739f564585b1411cc7386261f9a26cbdf85826cc937885b4",
+      "bytes": 21239
+    },
+    {
+      "path": "api/helpers/HeatmapAnalyticsCore.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "dff997cfbf6822d95ce58d6ababbbed9af47c724325a42c217ee77deb743a55c",
+      "bytes": 5946
+    },
+    {
+      "path": "api/helpers/SpatialAnalyticsHelper.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "519caed402cfab19d8e6eabdfcf508194bcf99ef4f4334cdcb6b9c8f4d812fca",
+      "bytes": 7449
+    },
+    {
+      "path": "api/index.php",
+      "status": "modified",
+      "sha256_before": "d0f2a9429bb8d5964dd9cb34e8f0bdcaaab81c8e0e3218998f296a5f2071a4b6",
+      "sha256_after": "1494a340ba3bb0d42e8c5c13d33b06301a547c8b01a08326d83463a30fb1764f",
+      "bytes": 15253
+    },
+    {
+      "path": "assets/heatmap-analytics-core.js",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "3fb30cf838b2dfb5e51322ebe17057fd8adf7037d36c63789072a28f6bbd294d",
+      "bytes": 6660
+    },
+    {
+      "path": "assets/spatial-admin.js",
+      "status": "modified",
+      "sha256_before": "81b1550db57d624df6ca7235da0c489aacacbf62661464ec2839f4758b414484",
+      "sha256_after": "0eeac05c79b5dfee32d7f566bcdbb389d4b1dc520be5a29f3d230a9effd24928",
+      "bytes": 20514
+    },
+    {
+      "path": "assets/spatial-maps.css",
+      "status": "modified",
+      "sha256_before": "a2cdc8f9ba2fabec092d86a815af0fb5dac65830b4a7d8920b13b441e21e254a",
+      "sha256_after": "1d0b6975843ab0ac63b12a4c4dfa4490249129d401193d232303ff41f1546db3",
+      "bytes": 14114
+    },
+    {
+      "path": "assets/spatial-maps.js",
+      "status": "modified",
+      "sha256_before": "9c8245cb09d053fb9456ce4016c9dfd05b16fbff4613e38aab02d399b0fcfa4f",
+      "sha256_after": "bdd22f1a2f4c4989161c63859979b62950c3bacdd18bdc3ef06c2256bfe6ce10",
+      "bytes": 42083
+    },
+    {
+      "path": "bin/test-heatmap-analytics-core.js",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "4122ffa1b1128e4432738b7e3fd53040419e8469670a5934c9e45f94fc7cf1c8",
+      "bytes": 4008
+    },
+    {
+      "path": "bin/test-heatmap-analytics-core.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "180454f7e9d8cf78ef0ca0cf94f11cfe99eac31d3cc7cc1eeb33b22321707d35",
+      "bytes": 3565
+    },
+    {
+      "path": "bin/test-heatmap-browser.py",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "4c7309889b4c714fcdf8f2709ef5e6c564cad8ea2c0a8ceb025148d4f590c32f",
+      "bytes": 6555
+    },
+    {
+      "path": "bin/test-heatmap-canvas.html",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "a56bc006b578f2a064701e33b7239b9284c8c90eaf51572ef9292e8edc5594d0",
+      "bytes": 1720
+    },
+    {
+      "path": "bin/test-spatial-analytics-db.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "6d6dd62984b2533b228c5f569361916f97b34e0cfd61d849680b881eb3738e1e",
+      "bytes": 2828
+    },
+    {
+      "path": "bin/test-spatial-analytics-route.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "b044a94b97b9d0e10cac7e7e88c631934b563d17c70e4de4fb3f4142044f6a7f",
+      "bytes": 1853
+    },
+    {
+      "path": "bin/test-spatial-analytics.php",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "d9d0e7cc07de3cfe80bf7c2a5866758b0eda47753d97bbd9c76047a340206c02",
+      "bytes": 5305
+    },
+    {
+      "path": "docs/SPATIAL_FEATURES.md",
+      "status": "modified",
+      "sha256_before": "81f47623004c1832176da665c1d9a2b1ebebffd67676cb12638a6e093f3d7170",
+      "sha256_after": "8ca5ed0b4ae2cdd88b1971853db97d1f831bd9d1d1d2d57f1e9fedc1d06ff506",
+      "bytes": 14885
+    },
+    {
+      "path": "docs/api.md",
+      "status": "modified",
+      "sha256_before": "30a16b385f1de2d1fb0d758690e8c19eab5fa05f1d7094e122db9d19d4802378",
+      "sha256_after": "cb8e94a6b1573fd894ce7df604e1ac24956c874d6d3661507c53e8ae39502465",
+      "bytes": 9807
+    },
+    {
+      "path": "docs/heatmap-enhancement.md",
+      "status": "new",
+      "sha256_before": null,
+      "sha256_after": "07d1aa82d08bed55f5f9b457c13694ff10db21235c9975ce8e544b7e8e623eb0",
+      "bytes": 31637
+    },
+    {
+      "path": "pages/_spatial-assets.php",
+      "status": "modified",
+      "sha256_before": "085451146bd83c49431964a37add5604838f3c0f6af7532fc4d551478749b6b9",
+      "sha256_after": "b53f73da8bca972b9d6105fa3ecc11307aa82deed43b1d628df04589a55c7f7f",
+      "bytes": 899
+    },
+    {
+      "path": "pages/admin/_peta-admin.php",
+      "status": "modified",
+      "sha256_before": "9898904b7a009e3f494ff105099a6038220816fcf64e951ba4bb6db33727c685",
+      "sha256_after": "bf478fffa952772e6b9cb6007f6373c820730ad1c89fb70a88add65443eb2258",
+      "bytes": 5396
+    },
+    {
+      "path": "pages/admin/sebaran-spasial.php",
+      "status": "modified",
+      "sha256_before": "c2ddf52d8ce532655a3b954bf000b0210eb0c0b633dea243a3c3de4641cf357a",
+      "sha256_after": "8b893a3695131f8fcd81ff682a606694acf5dcfa53afba4fceb9ee8b775351d6",
+      "bytes": 1481
+    },
+    {
+      "path": "pages/user/_peta-acara.php",
+      "status": "modified",
+      "sha256_before": "094c835babbf91794ff271406572f6021cf62ca0fcc57a1187d4558ea6d02a20",
+      "sha256_after": "e4e92ba6e946961444148dd5e7da1fb8a6465112ea5002114b220eb40b402cbf",
+      "bytes": 3506
+    }
+  ]
+}
