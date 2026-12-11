@@ -9,7 +9,7 @@ $db = ViewHelper::getDb();
 
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 $activePage = 'antrean';
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $eventId = trim($_GET['id'] ?? '');
 

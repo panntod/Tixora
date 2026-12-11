@@ -12,6 +12,8 @@ services:
     # .env is the only default source. Override explicitly with `docker compose run -e`.
     volumes:
       - uploads_data:/var/www/html/api/public/uploads
+      - event_media:/var/www/html/assets/uploads
 
 volumes:
   uploads_data:
+  event_media:

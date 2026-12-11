@@ -210,6 +210,9 @@ class ScannerController
                 $this->fail(403, 'BUKAN_ACARA_ANDA', 'Tiket ini bukan milik acara Anda.', $this->attendeeData($ticket));
                 return;
             }
+            require_once __DIR__ . '/../helpers/AccountLifecycleHelper.php';
+            try { AccountLifecycleHelper::lockActor($this->db,(string)$_SESSION['user']['id'],(string)$_SESSION['user']['role']); }
+            catch(DomainException $e) { $this->db->rollBack(); $this->fail(403,'AKUN_TIDAK_AKTIF',$e->getMessage()); return; }
             $window=$this->db->prepare("SELECT CASE WHEN clock_timestamp()::timestamp >= tanggal_mulai - interval '60 minutes'
                 AND clock_timestamp()::timestamp < tanggal_selesai THEN 1 ELSE 0 END FROM events WHERE id=:id");
             $window->execute(['id'=>$ticket['event_id']]);

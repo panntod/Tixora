@@ -3,35 +3,16 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/event-layout.php';
+require_once __DIR__ . '/../../api/helpers/EventMetricsHelper.php';
 $db = ViewHelper::getDb();
 
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 
-// Statistik Real
-$stmtTotal = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL");
-$stmtTotal->execute(['id' => $owner['id']]);
-$totalAcara = (int) $stmtTotal->fetchColumn();
-
-$stmtTerbit = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('TERBIT', 'PUBLISHED')");
-$stmtTerbit->execute(['id' => $owner['id']]);
-$acaraTerbit = (int) $stmtTerbit->fetchColumn();
-
-$stmtDraft = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'DRAF'");
-$stmtDraft->execute(['id' => $owner['id']]);
-$draftCount = (int) $stmtDraft->fetchColumn();
-
-$stmtPending = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
-$stmtPending->execute(['id' => $owner['id']]);
-$pendingCount = (int) $stmtPending->fetchColumn();
-
-$stmtTickets = $db->prepare("
-    SELECT COUNT(t.id) 
-    FROM tickets t 
-    JOIN events e ON t.event_id = e.id 
-    WHERE e.owner_id = :id AND e.deleted_at IS NULL AND t.status_tiket != 'BATAL'
-");
-$stmtTickets->execute(['id' => $owner['id']]);
-$totalPendaftar = (int) $stmtTickets->fetchColumn();
+// Statistik dengan definisi kuota yang sama seperti API dan katalog.
+$metrics=EventMetricsHelper::ownerSummary($db,$owner['id']);
+$totalAcara=$metrics['total_acara']; $acaraTerbit=$metrics['acara_terbit'];
+$draftCount=$metrics['draft_count']; $pendingCount=$metrics['pending_count'];
+$totalPendaftar=$metrics['total_pendaftar'];
 
 // Cek acara perlu revisi
 $stmtRevisi = $db->prepare("SELECT * FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi = 'DITOLAK' LIMIT 1");
@@ -40,18 +21,12 @@ $acaraRevisi = $stmtRevisi->fetch();
 
 // Acara mendatang
 $stmtUpcoming = $db->prepare("
-    SELECT e.*, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+    SELECT e.*, " . EventMetricsHelper::seatCountSql() . " AS total_pendaftar
     FROM events e
-    LEFT JOIN (
-        SELECT t.event_id, COUNT(*) AS total_pendaftar
-        FROM tickets t JOIN events te ON te.id = t.event_id
-        WHERE te.owner_id = :ticket_owner_id AND t.status_tiket <> 'BATAL'
-        GROUP BY t.event_id
-    ) tc ON tc.event_id = e.id
-    WHERE e.owner_id = :id AND e.deleted_at IS NULL
+    WHERE e.owner_id = :id AND e.deleted_at IS NULL AND e.tanggal_mulai > CURRENT_TIMESTAMP
     ORDER BY e.tanggal_mulai ASC, e.id ASC LIMIT 5
 ");
-$stmtUpcoming->execute(['id' => $owner['id'], 'ticket_owner_id' => $owner['id']]);
+$stmtUpcoming->execute(['id' => $owner['id']]);
 $upcomingEvents = $stmtUpcoming->fetchAll();
 
 // Log aktivitas terbaru

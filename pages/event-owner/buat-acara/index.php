@@ -6,6 +6,7 @@ require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : _
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/SpatialHelper.php' : __DIR__ . '/../../../api/helpers/SpatialHelper.php';
 
 require_once __DIR__ . '/../../../api/helpers/EventLocationHelper.php';
+require_once __DIR__ . '/../../../api/helpers/AccountLifecycleHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -128,6 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $db->prepare($sql)->execute($params);
                         $eventId = (string) $event['id'];
                     } else {
+                        AccountLifecycleHelper::lockActor($db,(string)$owner['id'],AuthHelper::ROLE_EVENT_OWNER);
                         $stmt = $db->prepare("
                             INSERT INTO events (owner_id, judul_event, deskripsi, kategori, kuota, tanggal_mulai, tanggal_selesai,
                                                 nama_tempat, kota, nama_penyelenggara, banner_url, status_verifikasi" . ($hasLocation ? ', location' : '') . "

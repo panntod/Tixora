@@ -202,6 +202,8 @@ class UserController
             ");
             $stmtEvent->execute(['event_id' => $eventId]);
             $event = $stmtEvent->fetch();
+            require_once __DIR__ . '/../helpers/AccountLifecycleHelper.php';
+            AccountLifecycleHelper::lockActor($this->db,(string)$userId,AuthHelper::ROLE_USER,true);
             if ($event) {
                 $clock=$this->db->prepare('SELECT CASE WHEN tanggal_mulai<=clock_timestamp()::timestamp OR tanggal_selesai<=clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
                 $clock->execute(['id'=>$eventId]);

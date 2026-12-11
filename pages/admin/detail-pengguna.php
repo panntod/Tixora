@@ -16,7 +16,7 @@ $stmt = $db->prepare("
     SELECT u.*, r.nama AS role_nama
     FROM users u
     JOIN roles r ON u.role_id = r.id
-    WHERE u.id = :id
+    WHERE u.id = :id AND u.deleted_at IS NULL
 ");
 $stmt->execute(['id' => $userId]);
 $user = $stmt->fetch();
@@ -26,7 +26,7 @@ if (!$user) {
 }
 
 $activePage    = 'pengguna';
-$menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $successMsg = '';
 $errorMsg   = '';
@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!ViewHelper::checkCsrf()) {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
     } elseif ($action === 'toggle_suspend') {
-        $isActive = (bool)$user['is_active'];
+        $isActive = AuthHelper::isDatabaseBooleanTrue($user['is_active']);
         $newState = !$isActive;
         $alasan   = trim($_POST['alasan'] ?? '');
 
@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 SET is_active = :active,
                     alasan_suspensi = :alasan,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
+                WHERE id = :id AND deleted_at IS NULL
             ")->execute([
                 'active'  => $newState ? 'true' : 'false',
                 'alasan'  => $newState ? null : $alasan,

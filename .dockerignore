@@ -5,6 +5,8 @@
 docker-compose*.yml
 api/config/database.local.php
 api/config/qr_secret.key
+api/public/uploads/*
+!api/public/uploads/.gitkeep
 *.md
 .env
 .env.*
@@ -13,3 +15,9 @@ Thumbs.db
 
 # Unit test sources are not needed in the production image.
 tests/
+
+# Jangan masukkan unggahan runtime ke image; pertahankan dua media baseline yang sudah terlacak.
+assets/uploads/banner_*
+!assets/uploads/.htaccess
+!assets/uploads/banner_20261107131159_7f79a82f.jpg
+!assets/uploads/banner_20261113012447_8f3425f1.jpg

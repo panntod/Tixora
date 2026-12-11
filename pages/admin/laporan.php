@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/_helpers.php';
+require_once __DIR__ . '/../../api/helpers/CsvHelper.php';
 $db = ViewHelper::getDb();
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 
@@ -39,7 +40,7 @@ if ($start === null) {
 }
 
 $qStart = $allTime ? '1970-01-01 00:00:00' : $start->format('Y-m-d') . ' 00:00:00';
-$qEnd = $end->format('Y-m-d') . ' 23:59:59';
+$qEnd = $end->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
 $range = ['s' => $qStart, 'e' => $qEnd];
 
 $sameYear = $start->format('Y') === $end->format('Y');
@@ -47,14 +48,14 @@ $periodeLabel = adm_tgl($start->format('Y-m-d'), !$sameYear) . ' – ' . adm_tgl
 
 // === CSV EXPORT (acara yang dibuat pada periode terpilih) ===
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
-    $dateFilter = $allTime ? '' : ' AND e.created_at >= :s AND e.created_at <= :e';
+    $dateFilter = $allTime ? '' : ' AND e.created_at >= :s AND e.created_at < :e';
     $dateParams = $allTime ? [] : $range;
 
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="tixora-laporan-' . date('Ymd-His') . '.csv"');
     $out = fopen('php://output', 'w');
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // BOM untuk Excel
-    fputcsv($out, [
+    CsvHelper::write($out, [
         'Judul Acara',
         'Penyelenggara',
         'Kategori',
@@ -65,25 +66,18 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
         'Estimasi RAB'
     ]);
 
-    $csvSafe = static function ($v): string {
-        $s = (string) $v;
-        if ($s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)) {
-            return "'" . $s;
-        }
-        return $s;
-    };
 
     $stmt = $db->prepare("
         WITH filtered_events AS (
             SELECT e.id, e.judul_event, e.kategori, e.tanggal_mulai, e.status_verifikasi,
                    e.created_at, u.nama AS owner_nama
             FROM events e JOIN users u ON e.owner_id = u.id
-            WHERE 1=1 {$dateFilter}
+            WHERE e.deleted_at IS NULL {$dateFilter}
         ), ticket_summary AS (
             SELECT t.event_id,
-                   COUNT(*) FILTER (WHERE t.status_tiket <> 'BATAL') AS pendaftar,
+                   COUNT(*) FILTER (WHERE " . PaymentHelper::OCCUPIED_SQL . ") AS pendaftar,
                    COUNT(*) FILTER (WHERE t.status_kehadiran IS TRUE AND t.status_tiket <> 'BATAL') AS hadir
-            FROM tickets t JOIN filtered_events fe ON fe.id = t.event_id
+            FROM tickets t JOIN filtered_events fe ON fe.id = t.event_id JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
             GROUP BY t.event_id
         ), rab_summary AS (
             SELECT r.event_id, COALESCE(SUM(r.rencana), 0) AS rab
@@ -100,10 +94,10 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     ");
     $stmt->execute($dateParams);
     while ($row = $stmt->fetch()) {
-        fputcsv($out, [
-            $csvSafe($row['judul_event']),
-            $csvSafe($row['owner_nama']),
-            $csvSafe($row['kategori']),
+        CsvHelper::write($out, [
+            CsvHelper::cell($row['judul_event']),
+            CsvHelper::cell($row['owner_nama']),
+            CsvHelper::cell($row['kategori']),
             $row['tanggal_mulai'],
             $row['status_verifikasi'],
             $row['pendaftar'],
@@ -124,7 +118,7 @@ $stmtSub = $db->prepare("
         COUNT(*) FILTER (WHERE status = 'DISETUJUI')         AS disetujui,
         COUNT(*) FILTER (WHERE status = 'DITOLAK')           AS ditolak
     FROM event_submission_logs
-    WHERE created_at >= :s AND created_at <= :e
+    WHERE created_at >= :s AND created_at < :e
 ");
 $stmtSub->execute($range);
 $sub = $stmtSub->fetch();
@@ -132,26 +126,26 @@ $pengajuan = (int) ($sub['diajukan'] ?? 0);
 $disetujui = (int) ($sub['disetujui'] ?? 0);
 $ditolak = (int) ($sub['ditolak'] ?? 0);
 
-$stmtBaru = $db->prepare("SELECT COUNT(*) FROM users WHERE created_at >= :s AND created_at <= :e");
+$stmtBaru = $db->prepare("SELECT COUNT(*) FROM users WHERE created_at >= :s AND created_at < :e");
 $stmtBaru->execute($range);
 $penggunaBaru = (int) $stmtBaru->fetchColumn();
 $totalPengguna = (int) $db->query("SELECT COUNT(*) FROM users")->fetchColumn();
 
 $stmtTiket = $db->prepare("
-    SELECT COUNT(*) FROM tickets
-    WHERE status_tiket != 'BATAL' AND waktu_daftar >= :s AND waktu_daftar <= :e
+    SELECT COUNT(*) FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+    WHERE ev.deleted_at IS NULL AND " . PaymentHelper::OCCUPIED_SQL . " AND t.waktu_daftar >= :s AND t.waktu_daftar < :e
 ");
 $stmtTiket->execute($range);
 $totalTiket = (int) $stmtTiket->fetchColumn();
 
 $stmtNilai = $db->prepare("
     SELECT COALESCE(SUM(jumlah), 0) FROM payments
-    WHERE status = 'BERHASIL' AND COALESCE(dibayar_pada, created_at) >= :s AND COALESCE(dibayar_pada, created_at) <= :e
+    WHERE status = 'BERHASIL' AND COALESCE(dibayar_pada, created_at) >= :s AND COALESCE(dibayar_pada, created_at) < :e
 ");
 $stmtNilai->execute($range);
 $nilaiTransaksi = (float) $stmtNilai->fetchColumn();
 
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 // === GRAFIK 1: pengajuan & persetujuan per minggu (9 minggu terakhir sampai akhir periode) ===
 $jumlahMinggu = 9;
@@ -163,7 +157,7 @@ for ($k = 0; $k < $jumlahMinggu; $k++) {
 $stmtWk = $db->prepare("
     SELECT status, created_at::date AS d
     FROM event_submission_logs
-    WHERE created_at >= :ws AND created_at <= :e AND status IN ('MENUNGGU_TINJAUAN', 'DISETUJUI')
+    WHERE created_at >= :ws AND created_at < :e AND status IN ('MENUNGGU_TINJAUAN', 'DISETUJUI')
 ");
 $stmtWk->execute(['ws' => $wkFirst->format('Y-m-d') . ' 00:00:00', 'e' => $qEnd]);
 foreach ($stmtWk->fetchAll() as $row) {
@@ -187,7 +181,7 @@ $totalAwal = (int) $stmtBefore->fetchColumn();
 $stmtDay = $db->prepare("
     SELECT created_at::date AS d, COUNT(*) AS c
     FROM users
-    WHERE created_at >= :s AND created_at <= :e
+    WHERE created_at >= :s AND created_at < :e
     GROUP BY 1 ORDER BY 1
 ");
 $stmtDay->execute($range);
@@ -240,8 +234,10 @@ $stmtTop = $db->prepare("
     FROM events e
     JOIN users u ON u.id = e.owner_id
     JOIN tickets t ON t.event_id = e.id
-                  AND t.status_tiket != 'BATAL'
-                  AND t.waktu_daftar >= :s AND t.waktu_daftar <= :e
+                  AND t.waktu_daftar >= :s AND t.waktu_daftar < :e
+    JOIN events ev ON ev.id=e.id
+    LEFT JOIN payments p ON p.ticket_id=t.id
+    WHERE e.deleted_at IS NULL AND " . PaymentHelper::OCCUPIED_SQL . "
     GROUP BY e.id, e.judul_event, e.nama_penyelenggara, u.id, u.nama
     ORDER BY pendaftar DESC, e.judul_event ASC
     LIMIT 5

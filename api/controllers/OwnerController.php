@@ -8,6 +8,8 @@ require_once __DIR__ . '/../helpers/EventOperationsHelper.php';
 require_once __DIR__ . '/../helpers/EventAuditHelper.php';
 require_once __DIR__ . '/../helpers/SpatialHelper.php';
 require_once __DIR__ . '/../helpers/EventLocationHelper.php';
+require_once __DIR__ . '/../helpers/EventMetricsHelper.php';
+require_once __DIR__ . '/../helpers/AccountLifecycleHelper.php';
 
 /**
  * Controller Modul Event Owner (Penyelenggara Acara) Tixora
@@ -58,37 +60,16 @@ class OwnerController
     public function getDashboardSummary(): void
     {
         try {
-            $stmtTotal = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL");
-            $stmtTotal->execute(['owner_id' => $this->ownerId]);
-            $totalAcara = (int) $stmtTotal->fetchColumn();
-
-            $stmtTerbit = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'TERBIT'");
-            $stmtTerbit->execute(['owner_id' => $this->ownerId]);
-            $acaraTerbit = (int) $stmtTerbit->fetchColumn();
-
-            $stmtDraft = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'DRAF'");
-            $stmtDraft->execute(['owner_id' => $this->ownerId]);
-            $draftCount = (int) $stmtDraft->fetchColumn();
-
-            $stmtPending = $this->db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :owner_id AND deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'");
-            $stmtPending->execute(['owner_id' => $this->ownerId]);
-            $pendingCount = (int) $stmtPending->fetchColumn();
-
-            // Total tiket terjual & pendaftar
-            $stmtTickets = $this->db->prepare("
-                SELECT COUNT(t.id) as total_pendaftar 
-                FROM tickets t 
-                JOIN events e ON t.event_id = e.id 
-                WHERE e.owner_id = :owner_id AND e.deleted_at IS NULL AND t.status_tiket != 'BATAL'
-            ");
-            $stmtTickets->execute(['owner_id' => $this->ownerId]);
-            $totalPendaftar = (int) $stmtTickets->fetchColumn();
+            $metrics = EventMetricsHelper::ownerSummary($this->db,$this->ownerId);
+            $totalAcara=$metrics['total_acara']; $acaraTerbit=$metrics['acara_terbit'];
+            $draftCount=$metrics['draft_count']; $pendingCount=$metrics['pending_count'];
+            $totalPendaftar=$metrics['total_pendaftar'];
 
             // Acara mendatang (tanggal mulai > hari ini)
             $stmtUpcoming = $this->db->prepare("
                 SELECT * FROM events 
                 WHERE owner_id = :owner_id AND deleted_at IS NULL AND tanggal_mulai > CURRENT_TIMESTAMP 
-                ORDER BY tanggal_mulai ASC LIMIT 5
+                ORDER BY tanggal_mulai ASC, id ASC LIMIT 5
             ");
             $stmtUpcoming->execute(['owner_id' => $this->ownerId]);
             $acaraMendatang = $stmtUpcoming->fetchAll();
@@ -142,10 +123,8 @@ class OwnerController
             $page = min($page, $totalPages);
             $offset = ($page - 1) * $perPage;
 
-            $sql = "SELECT e.*, COALESCE(ticket_counts.total_pendaftar, 0) AS total_pendaftar
+            $sql = "SELECT e.*, " . EventMetricsHelper::seatCountSql() . " AS total_pendaftar
                 FROM events e
-                LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                           WHERE status_tiket <> 'BATAL' GROUP BY event_id) ticket_counts ON ticket_counts.event_id = e.id
                 {$whereSql}
                 ORDER BY e.created_at DESC, e.id DESC LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
@@ -202,6 +181,7 @@ class OwnerController
 
         try {
             $this->db->beginTransaction();
+            AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
             $hasLocation = SpatialHelper::hasLocationColumn($this->db);
             $stmt = $this->db->prepare("
                 INSERT INTO events (
@@ -307,6 +287,7 @@ class OwnerController
                 return;
             }
 
+            AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
             $newQuota = array_key_exists('kuota', $input) ? filter_var($input['kuota'], FILTER_VALIDATE_INT) : (int) $event['kuota'];
             if ($newQuota === false || $newQuota < 1) {
                 $this->db->rollBack();
@@ -469,6 +450,7 @@ class OwnerController
                 return;
             }
 
+            AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
             $sumStmt = $this->db->prepare('SELECT COALESCE(SUM(kuota), 0) FROM ticket_categories WHERE event_id = :event_id');
             $sumStmt->execute(['event_id' => $eventId]);
             $allocatedQuota = (int) $sumStmt->fetchColumn();
@@ -584,6 +566,7 @@ class OwnerController
                 echo json_encode(['success' => false, 'message' => 'Acara tidak ditemukan atau akses ditolak.']);
                 return;
             }
+            AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
             $overlap = $this->db->prepare("SELECT 1 FROM rundowns
                 WHERE event_id = :event_id AND waktu_mulai < :new_end AND waktu_selesai > :new_start LIMIT 1");
             $overlap->execute(['event_id' => $eventId, 'new_end' => $waktuSelesai, 'new_start' => $waktuMulai]);
@@ -661,6 +644,7 @@ class OwnerController
 
         try {
             $this->db->beginTransaction();
+            AccountLifecycleHelper::lockOwnedEvent($this->db,$eventId,$this->ownerId);
             $accessToken = bin2hex(random_bytes(16));
             $stmt = $this->db->prepare("
                 INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, surel, access_token)
@@ -692,7 +676,7 @@ class OwnerController
             return null;
         }
         $stmt = $this->db->prepare("
-            SELECT c.id FROM committees c
+            SELECT c.id,c.event_id FROM committees c
             JOIN events e ON e.id = c.event_id
             WHERE c.id = :id AND e.owner_id = :owner_id AND e.deleted_at IS NULL
         ");
@@ -706,7 +690,7 @@ class OwnerController
      */
     public function updatePanitia(string $committeeId): void
     {
-        if (!$this->findOwnedCommittee($committeeId)) {
+        if (!($ownedCommittee=$this->findOwnedCommittee($committeeId))) {
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan atau akses ditolak.']);
             return;
@@ -738,14 +722,15 @@ class OwnerController
 
         try {
             $this->db->beginTransaction();
+            AccountLifecycleHelper::lockOwnedEvent($this->db,(string)$ownedCommittee['event_id'],$this->ownerId);
             $this->db->prepare("
                 UPDATE committees
                 SET nama_panitia = :nama, posisi_jabatan = :posisi, divisi = :divisi,
                     kontak = :kontak, surel = :surel, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
+                WHERE id = :id AND event_id = :event_id
             ")->execute([
                 'nama' => $nama, 'posisi' => $posisi, 'divisi' => $divisi !== '' ? $divisi : 'Inti',
-                'kontak' => $kontak, 'surel' => $surel, 'id' => $committeeId,
+                'kontak' => $kontak, 'surel' => $surel, 'id' => $committeeId, 'event_id' => $ownedCommittee['event_id'],
             ]);
             $eventStmt = $this->db->prepare('SELECT event_id FROM committees WHERE id = :id');
             $eventStmt->execute(['id' => $committeeId]);
@@ -768,15 +753,16 @@ class OwnerController
      */
     public function deletePanitia(string $committeeId): void
     {
-        if (!$this->findOwnedCommittee($committeeId)) {
+        if (!($ownedCommittee=$this->findOwnedCommittee($committeeId))) {
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan atau akses ditolak.']);
             return;
         }
         try {
             $this->db->beginTransaction();
-            $find = $this->db->prepare('SELECT event_id, nama_panitia, posisi_jabatan FROM committees WHERE id = :id FOR UPDATE');
-            $find->execute(['id' => $committeeId]);
+            AccountLifecycleHelper::lockOwnedEvent($this->db,(string)$ownedCommittee['event_id'],$this->ownerId);
+            $find = $this->db->prepare('SELECT event_id, nama_panitia, posisi_jabatan FROM committees WHERE id = :id AND event_id = :event FOR UPDATE');
+            $find->execute(['id' => $committeeId,'event'=>$ownedCommittee['event_id']]);
             $member = $find->fetch(PDO::FETCH_ASSOC);
             if (!$member) { $this->db->rollBack(); http_response_code(404); echo json_encode(['success' => false, 'message' => 'Anggota panitia tidak ditemukan.']); return; }
             $this->db->prepare('DELETE FROM committees WHERE id = :id')->execute(['id' => $committeeId]);
@@ -802,18 +788,24 @@ class OwnerController
             return;
         }
         try {
+            $this->db->beginTransaction();
+            AccountLifecycleHelper::lockOwnedEvent($this->db,$eventId,$this->ownerId);
             $stmt = $this->db->prepare("
                 UPDATE events SET deleted_at=clock_timestamp(),updated_at=clock_timestamp()
                 WHERE id = :id AND owner_id = :owner_id AND status_verifikasi = 'DRAF' AND deleted_at IS NULL
             ");
             $stmt->execute(['id' => $eventId, 'owner_id' => $this->ownerId]);
             if ($stmt->rowCount() === 0) {
+                $this->db->rollBack();
                 http_response_code(409);
                 echo json_encode(['success' => false, 'message' => 'Hanya acara berstatus Draf yang dapat dihapus.']);
                 return;
             }
+            EventAuditHelper::record($this->db,$eventId,$this->ownerId,'event.soft_delete','event',$eventId,[]);
+            $this->db->commit();
             echo json_encode(['success' => true, 'message' => 'Draf acara dihapus.']);
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
             http_response_code(409);
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             echo json_encode(['success' => false, 'message' => 'Acara tidak dapat dihapus karena masih memiliki data terkait.']);
@@ -846,6 +838,7 @@ class OwnerController
 
         try {
             $this->db->beginTransaction();
+            AccountLifecycleHelper::lockOwnedEvent($this->db,$eventId,$this->ownerId);
             $stmt = $this->db->prepare("
                 INSERT INTO rab_details (event_id, kategori, rencana, realisasi)
                 VALUES (:event_id, :kategori, :rencana, :realisasi)
@@ -942,6 +935,7 @@ class OwnerController
                 return;
             }
 
+            AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
             // Lock payment before ticket, matching PaymentHelper's lock order.
             $paymentStmt = $this->db->prepare("
                 SELECT id
@@ -1169,13 +1163,9 @@ class OwnerController
                 return;
             }
 
-            $stmtCount = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id AND status_tiket != 'BATAL'");
-            $stmtCount->execute(['event_id' => $eventId]);
-            $totalPendaftar = (int) $stmtCount->fetchColumn();
-
-            $stmtHadir = $this->db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :event_id AND status_kehadiran = TRUE AND status_tiket != 'BATAL'");
-            $stmtHadir->execute(['event_id' => $eventId]);
-            $totalHadir = (int) $stmtHadir->fetchColumn();
+            $metrics=EventMetricsHelper::eventSummary($this->db,$eventId);
+            $totalPendaftar=(int)$metrics['pendaftar'];
+            $totalHadir=(int)$metrics['hadir'];
 
             // Total Estimasi RAB
             $stmtRab = $this->db->prepare("SELECT SUM(rencana) as total_rencana, SUM(realisasi) as total_realisasi FROM rab_details WHERE event_id = :event_id");
@@ -1196,7 +1186,7 @@ class OwnerController
                         'total_hadir' => $totalHadir,
                         'persentase_kehadiran' => $totalPendaftar > 0 ? round(($totalHadir / $totalPendaftar) * 100, 1) . '%' : '0%',
                         'total_estimasi_rab' => (float) ($rabSummary['total_rencana'] ?? 0),
-                        'sisa_kuota' => max(0, (int) $event['kuota'] - $totalPendaftar)
+                        'sisa_kuota' => EventMetricsHelper::quotaRemaining((int)$event['kuota'],$totalPendaftar)
                     ],
                     'kategori_tiket' => $kategoriTiket
                 ]
@@ -1343,34 +1333,14 @@ class OwnerController
                 return;
             }
 
-            $stmtSummary = $this->db->prepare("WITH ticket_summary AS (
-                    SELECT COUNT(*) FILTER (WHERE status_tiket <> 'BATAL') AS total_pendaftar,
-                           COUNT(*) FILTER (WHERE status_kehadiran = TRUE AND status_tiket <> 'BATAL') AS total_hadir
-                    FROM tickets WHERE event_id = :ticket_event
-                ), rab_summary AS (
-                    SELECT COALESCE(SUM(rencana), 0) AS total_rencana,
-                           COALESCE(SUM(realisasi), 0) AS total_realisasi
-                    FROM rab_details WHERE event_id = :rab_event
-                )
-                SELECT ticket_summary.total_pendaftar, ticket_summary.total_hadir,
-                       rab_summary.total_rencana, rab_summary.total_realisasi
-                FROM ticket_summary CROSS JOIN rab_summary");
-            $stmtSummary->execute(['ticket_event' => $eventId, 'rab_event' => $eventId]);
-            $summary = $stmtSummary->fetch() ?: [];
-            $totalPendaftar = (int) ($summary['total_pendaftar'] ?? 0);
-            $totalHadir = (int) ($summary['total_hadir'] ?? 0);
-            $rabSummary = $summary;
-
-            $stmtKategori = $this->db->prepare("
-                SELECT tc.nama_kategori, tc.kuota, COUNT(t.id) FILTER (WHERE t.status_tiket <> 'BATAL') AS jumlah_terdaftar
-                FROM ticket_categories tc
-                LEFT JOIN tickets t ON t.event_id = tc.event_id
-                    AND (t.ticket_category_id = tc.id OR (t.ticket_category_id IS NULL AND t.jenis_tiket = tc.nama_kategori))
-                WHERE tc.event_id = :event_id
-                GROUP BY tc.id, tc.nama_kategori, tc.kuota
-            ");
-            $stmtKategori->execute(['event_id' => $eventId]);
-            $statistikTiket = $stmtKategori->fetchAll();
+            $metrics=EventMetricsHelper::eventSummary($this->db,$eventId);
+            $totalPendaftar=(int)$metrics['pendaftar'];
+            $totalHadir=(int)$metrics['hadir'];
+            $stmtRab=$this->db->prepare('SELECT COALESCE(SUM(rencana),0) AS total_rencana, COALESCE(SUM(realisasi),0) AS total_realisasi FROM rab_details WHERE event_id=:id');
+            $stmtRab->execute(['id'=>$eventId]); $rabSummary=$stmtRab->fetch() ?: [];
+            $statistikTiket=array_map(static fn(array $row): array => [
+                'nama_kategori'=>$row['nama_kategori'],'kuota'=>$row['kuota'],'jumlah_terdaftar'=>$row['terjual'],
+            ],EventMetricsHelper::categories($this->db,$eventId));
 
             echo json_encode([
                 'success' => true,
@@ -1382,7 +1352,7 @@ class OwnerController
                     'total_pendaftar' => $totalPendaftar,
                     'total_hadir' => $totalHadir,
                     'persentase_kehadiran' => $totalPendaftar > 0 ? round(($totalHadir / $totalPendaftar) * 100, 1) . '%' : '0%',
-                    'sisa_kuota' => max(0, (int) $event['kuota'] - $totalPendaftar),
+                    'sisa_kuota' => EventMetricsHelper::quotaRemaining((int)$event['kuota'],$totalPendaftar),
                     'anggaran_rab' => [
                         'total_rencana' => (float) ($rabSummary['total_rencana'] ?? 0),
                         'total_realisasi' => (float) ($rabSummary['total_realisasi'] ?? 0)

@@ -6,8 +6,9 @@
     #    (agar /pages/*, /bin/*, /docker/*, dan isi backend internal
     #     tidak bisa diakses langsung dari browser)
     # ------------------------------------------------------------------
-    RewriteRule ^(bin|docker|tests)(?:/|$) - [F,L]
+    RewriteRule ^(bin|docker|tests|docs)(?:/|$) - [F,L]
     RewriteRule ^pages(?:/|$) - [F,L]
+    RewriteRule ^api/public/uploads(?:/|$) - [F,L]
     RewriteRule ^api/(config|controllers|helpers|models|migrations|domain)(?:/|$) - [F,L]
 
     # ------------------------------------------------------------------

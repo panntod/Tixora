@@ -483,6 +483,11 @@
             let activeFeatures = [];
             let loadHandle = null;
             let viewportSequence = 0;
+            let viewportRequest = null;
+            let radiusMode = false;
+            let radiusRequest = false;
+            let userMoved = false;
+            scope.querySelectorAll('[data-spatial-events-status], [data-spatial-nearby-status]').forEach(el => { el.setAttribute('role','status'); el.setAttribute('aria-live','polite'); });
             const heatToggle = scope.querySelector('[data-spatial-heat-toggle]');
             let currentLocationMarker = null;
             const heatCanvas = document.createElement('canvas');
@@ -491,6 +496,10 @@
             el.appendChild(heatCanvas);
 
             async function loadViewport() {
+                if (radiusMode) return;
+                if (viewportRequest) viewportRequest.abort();
+                const controller = new AbortController();
+                viewportRequest = controller;
                 const sequence = ++viewportSequence;
                 const b = map.getBounds();
                 const params = new URLSearchParams({
@@ -498,7 +507,7 @@
                     search: search, category: category
                 });
                 try {
-                    const response = await fetch(endpoint + '?' + params.toString(), { credentials: 'same-origin', cache: 'no-store' });
+                    const response = await fetch(endpoint + '?' + params.toString(), { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
                     const json = await response.json();
                     if (!response.ok || !json.success) throw new Error(json.message || 'Gagal mengambil lokasi event.');
                     if (sequence !== viewportSequence) return;
@@ -516,7 +525,20 @@
                     if (status) status.textContent = e.message || 'Peta belum dapat dimuat. Coba lagi setelah beberapa saat.';
                 }
             }
+            map.on('dragstart', function () {
+                userMoved = true;
+                if (radiusMode && !radiusRequest) {
+                    radiusMode = false;
+                    if (currentLocationMarker) { map.removeLayer(currentLocationMarker); currentLocationMarker = null; }
+                    const status = scope.querySelector('[data-spatial-nearby-status]');
+                    const results = scope.querySelector('[data-spatial-nearby-results]');
+                    if (status) status.textContent = 'Menampilkan area peta, bukan hasil radius.';
+                    if (results) results.replaceChildren();
+                }
+            });
             map.on('moveend', function () {
+                if (radiusMode) return;
+                if (viewportRequest) viewportRequest.abort();
                 ++viewportSequence; // invalidate in-flight response immediately
                 clearTimeout(loadHandle);
                 loadHandle = setTimeout(loadViewport, 180);
@@ -534,7 +556,7 @@
                             ? all.length + ' acara dengan titik lokasi ditampilkan di peta.'
                             : 'Belum ada acara dengan titik lokasi pada filter ini.';
                     }
-                    if (all.length) {
+                    if (all.length && !radiusMode && !userMoved) {
                         map.fitBounds(L.latLngBounds(all.map(function (f) {
                             return [Number(f.geometry.coordinates[1]), Number(f.geometry.coordinates[0])];
                         })).pad(0.2), { maxZoom: 13 });
@@ -562,6 +584,9 @@
             let selectingOrigin = false;
 
             async function searchAround(latitude, longitude, sourceLabel) {
+                if (radiusRequest) return;
+                radiusRequest = true; radiusMode = true; userMoved = true;
+                if (viewportRequest) viewportRequest.abort();
                 ++viewportSequence; clearTimeout(loadHandle);
                 if (nearbyButton) nearbyButton.disabled = true;
                 if (selectOriginButton) selectOriginButton.disabled = true;
@@ -598,8 +623,13 @@
                     if (nearbyResults) renderNearbyResults(nearbyResults, activeFeatures, baseUrl);
                     if (heatToggle && heatToggle.checked) drawHeatmap(map, heatCanvas, activeFeatures);
                 } catch (e) {
+                    radiusMode = false;
+                    if (currentLocationMarker) { map.removeLayer(currentLocationMarker); currentLocationMarker = null; }
+                    if (nearbyResults) nearbyResults.replaceChildren();
                     if (nearbyStatus) nearbyStatus.textContent = e.message || 'Pencarian gagal.';
+                    loadViewport();
                 } finally {
+                    radiusRequest = false;
                     if (nearbyButton) nearbyButton.disabled = false;
                     if (selectOriginButton) selectOriginButton.disabled = false;
                 }

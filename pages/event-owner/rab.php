@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/event-layout.php';
 
+require_once __DIR__ . '/../../api/helpers/CsvHelper.php';
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
 $event = EO::loadEvent($db, $owner);
@@ -30,12 +31,11 @@ if (($_GET['export'] ?? '') === 'csv') {
     header('Content-Disposition: attachment; filename="rab-' . date('Ymd') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    $safe = static fn($v) => is_string($v) && $v !== '' && strpbrk($v[0], "=+-@\t\r") !== false ? "'" . $v : $v;
-    fputcsv($out, ['Kategori', 'Rencana', 'Realisasi', 'Selisih']);
+    CsvHelper::write($out, ['Kategori', 'Rencana', 'Realisasi', 'Selisih']);
     foreach ($items as $it) {
-        fputcsv($out, [$safe($it['kategori']), (float) $it['rencana'], (float) $it['realisasi'], (float) $it['rencana'] - (float) $it['realisasi']]);
+        CsvHelper::write($out, [CsvHelper::cell($it['kategori']), (float) $it['rencana'], (float) $it['realisasi'], (float) $it['rencana'] - (float) $it['realisasi']]);
     }
-    fputcsv($out, ['Total', $totalRencana, $totalRealisasi, $sisa]);
+    CsvHelper::write($out, ['Total', $totalRencana, $totalRealisasi, $sisa]);
     exit;
 }
 

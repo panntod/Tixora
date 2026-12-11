@@ -288,16 +288,12 @@ final class EventHelper
         return preg_match('#^https?://#i', $u) ? $u : BASE_URL . '/' . ltrim($u, '/');
     }
 
+    /** Retain previous files: another record or audit may reference the same path.
+     *  Use bin/storage-audit.php and a reviewed offline retention policy instead.
+     */
     public static function deletePoster(?string $bannerUrl): void
     {
-        $u = trim((string) $bannerUrl);
-        if (!str_starts_with($u, 'assets/uploads/') || str_contains($u, '..')) {
-            return;
-        }
-        $file = ROOT_DIR . '/' . $u;
-        if (is_file($file)) {
-            @unlink($file);
-        }
+        // Kept for compatibility with existing callers. Never delete an arbitrary path in a request.
     }
 
     // --------------------------------------------------------------- tinjau

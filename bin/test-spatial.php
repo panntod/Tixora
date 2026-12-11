@@ -69,14 +69,19 @@ $test('GeoJSON: invalid coordinate rows are skipped', static function () use ($e
     $expect($collection['features'][0]['properties']['id'] === 'good');
 });
 $test('tile URL: invalid provider falls back to HTTPS OSM template', static function () use ($expect): void {
+    require_once __DIR__.'/../api/helpers/ConfigHelper.php';
+    EnvHelper::load();
     $previous = getenv('TIXORA_MAP_TILE_URL');
+    $oldApp=getenv('APP_ENV'); $oldTx=getenv('TIXORA_ENV');
+    putenv('APP_ENV=production'); putenv('TIXORA_ENV=production');
     putenv('TIXORA_MAP_TILE_URL=https://tiles.example.com/{z}/{x}/{y}.png');
     $expect(SpatialHelper::tileUrl() === 'https://tiles.example.com/{z}/{x}/{y}.png');
     putenv('TIXORA_MAP_TILE_URL=http://tiles.example.com/{z}/{x}/{y}.png');
     putenv('APP_ENV=production');
     $expect(SpatialHelper::tileUrl() === 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
     if ($previous === false) putenv('TIXORA_MAP_TILE_URL'); else putenv('TIXORA_MAP_TILE_URL=' . $previous);
-    putenv('APP_ENV');
+    putenv($oldApp===false?'APP_ENV':'APP_ENV='.$oldApp);
+    putenv($oldTx===false?'TIXORA_ENV':'TIXORA_ENV='.$oldTx);
 });
 
 echo "\nSpatial helper tests: {$passed} passed, {$failed} failed.\n";

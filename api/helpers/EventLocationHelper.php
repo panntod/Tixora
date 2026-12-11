@@ -134,7 +134,13 @@ final class EventLocationHelper
 
     public static function checkActor(PDO $db, string $id, string $role, bool $lock=true): void
     {
-        $stmt=$db->prepare('SELECT role_id,is_active,status_pengajuan,deleted_at FROM users WHERE id=:id'.($lock?' FOR SHARE':''));
+        if ($lock) {
+            require_once __DIR__.'/AccountLifecycleHelper.php';
+            $fingerprint=PHP_SAPI!=='cli' && (string)($_SESSION['user']['id']??'')===$id ? (string)($_SESSION['auth_fingerprint']??'') : null;
+            AccountLifecycleHelper::lockRole($db,$id,$role,false,$fingerprint);
+            return;
+        }
+        $stmt=$db->prepare('SELECT role_id,is_active,status_pengajuan,deleted_at FROM users WHERE id=:id');
         $stmt->execute(['id'=>$id]); $row=$stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row || $row['role_id']!==$role || !AuthHelper::isDatabaseBooleanTrue($row['is_active']) || $row['deleted_at']!==null
             || ($role===AuthHelper::ROLE_EVENT_OWNER && $row['status_pengajuan']!=='DISETUJUI')) {

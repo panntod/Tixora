@@ -93,7 +93,7 @@ Endpoint yang telah diberi pagination menambahkan `meta`:
 | PUT/PATCH | `/api/owner/update-event/{id}` | EVENT_OWNER | Field event yang diubah | Update event |
 | POST | `/api/owner/ticket-category/{id}` | EVENT_OWNER | `nama_kategori`, `harga`, `kuota`, `mulai_jual`, `berakhir`, `wajib_ktm` | Tambah kategori tiket |
 | POST | `/api/owner/rundown/{id}` | EVENT_OWNER | `waktu_mulai`, `waktu_selesai`, `judul_sesi`, `committee_id`, `pembicara`, `keterangan` | Tambah rundown; waktu harus valid dan tidak overlap |
-| POST | `/api/owner/committee/{id}` | EVENT_OWNER | `nama_panitia`, `posisi_jabatan`, `divisi`, `kontak`, `email` | Tambah panitia |
+| POST | `/api/owner/committee/{id}` | EVENT_OWNER | `nama_panitia`, `posisi_jabatan`, `divisi`, `kontak`, `surel` | Tambah panitia |
 | PATCH | `/api/owner/committee-update/{id}` | EVENT_OWNER | Field panitia di atas | Update panitia |
 | POST/DELETE | `/api/owner/committee-delete/{id}` | EVENT_OWNER | Path UUID | Hapus panitia; snapshot PIC rundown dipertahankan |
 | POST/DELETE | `/api/owner/delete-event/{id}` | EVENT_OWNER | Path UUID | Hapus draft event |
@@ -125,3 +125,8 @@ Endpoint yang telah diberi pagination menambahkan `meta`:
 - Uncaught exception pada router menghasilkan 500 dengan pesan publik generik; detail exception tidak dikirim ke browser.
 - Error yang ditangani di dalam controller masih memiliki format/status beragam. Integrasi frontend perlu memeriksa HTTP status dan `success`, serta fallback ke `message`.
 - API pembayaran live/webhook belum terdaftar di router. Alur pembayaran saat ini dikelola oleh halaman dan `PaymentHelper`; jangan mendokumentasikan webhook yang tidak ada.
+
+
+## Catatan comprehensive hardening final
+
+Lihat [laporan Prioritas 2](priority-2-system-optimization.md) dan [environment final](environment.md). Migration terakhir 022, tanpa migration baru pada kedua prioritas. Gunakan `bin/health.php`, `bin/storage-audit.php`, `bin/maintenance-cleanup.php` untuk operasi, dan jalankan test murni `php bin/test-system-optimization.php` sebelum deploy. Aturan check-in tetap 60 menit sebelum mulai sampai sebelum selesai; pembayaran sandbox hanya opt-in nonproduction. Lokasi pengajuan tidak menjadi lokasi resmi sebelum approval. Media pada `assets/uploads` memerlukan volume persisten.

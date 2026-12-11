@@ -82,7 +82,7 @@ sequenceDiagram
     end
 ```
 
-`PaymentHelper` mengelola masa berlaku order, status pembayaran, dan konsistensi tiket. `TIXORA_PAYMENT_SANDBOX` hanya boleh aktif pada development/testing. Repository belum menunjukkan adapter gateway live dan verifikasi webhook provider.
+`PaymentHelper` mengelola masa berlaku order, status pembayaran, dan konsistensi tiket. `TIXORA_PAYMENT_SANDBOX` hanya boleh aktif pada development/testing/staging dengan opt-in eksplisit. Repository belum menunjukkan adapter gateway live dan verifikasi webhook provider.
 
 ## QR ticket dan check-in
 
@@ -94,4 +94,9 @@ QR ticket menggunakan HMAC dari `TicketLinkHelper`/secret environment. `ScannerC
 
 ## Deployment
 
-Docker image menggunakan `php:8.2-apache`, ekstensi `pdo_pgsql`, `pgsql`, `mbstring`, modul Apache `rewrite` dan `headers`. `docker/docker-entrypoint.sh` menormalkan environment, memeriksa QR secret/public URL pada production, lalu menjalankan migration runner bila `AUTO_MIGRATE=true`. Kegagalan migrasi menghentikan container.
+Docker image menggunakan `php:8.2-apache`, ekstensi `pdo_pgsql`, `pgsql`, `mbstring`, modul Apache `rewrite` dan `headers`. `docker/docker-entrypoint.sh` menolak konflik environment, memeriksa QR secret/public URL pada seluruh mode, lalu menjalankan migration runner hanya bila `AUTO_MIGRATE=true` (default false). Kegagalan migrasi menghentikan container.
+
+
+## Catatan comprehensive hardening final
+
+Lihat [laporan Prioritas 2](priority-2-system-optimization.md) dan [environment final](environment.md). Migration terakhir 022, tanpa migration baru pada kedua prioritas. Gunakan `bin/health.php`, `bin/storage-audit.php`, `bin/maintenance-cleanup.php` untuk operasi, dan jalankan test murni `php bin/test-system-optimization.php` sebelum deploy. Aturan check-in tetap 60 menit sebelum mulai sampai sebelum selesai; pembayaran sandbox hanya opt-in nonproduction. Lokasi pengajuan tidak menjadi lokasi resmi sebelum approval. Media pada `assets/uploads` memerlukan volume persisten.

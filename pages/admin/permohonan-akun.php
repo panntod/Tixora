@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/../../api/helpers/AccountApplicationHelper.php';
 require_once __DIR__ . '/_helpers.php';
+require_once __DIR__ . '/../../api/helpers/CsvHelper.php';
 $db = ViewHelper::getDb();
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 
@@ -16,15 +17,15 @@ $uuidRe = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 function pa_role_label(string $roleId): array
 {
     return match ($roleId) {
-        AuthHelper::ROLE_ADMIN => ['badge-neutral', 'Admin'],
+        AuthHelper::ROLE_ADMIN       => ['badge-neutral', 'Admin'],
         AuthHelper::ROLE_EVENT_OWNER => ['badge-info', 'Penyelenggara'],
-        default => ['badge-purple', 'Peserta'],
+        default                      => ['badge-purple', 'Peserta'],
     };
 }
 
 // === FILTER ===
-$search = trim((string) ($_GET['search'] ?? ($_POST['search'] ?? '')));
-$roleFilter = trim((string) ($_GET['role'] ?? ($_POST['role'] ?? '')));
+$search       = trim((string) ($_GET['search'] ?? ($_POST['search'] ?? '')));
+$roleFilter   = trim((string) ($_GET['role'] ?? ($_POST['role'] ?? '')));
 $statusFilter = trim((string) ($_GET['status'] ?? ($_POST['status'] ?? '')));
 if ($roleFilter !== '' && !preg_match($uuidRe, $roleFilter)) {
     $roleFilter = '';
@@ -45,8 +46,8 @@ $errorMsg = '';
 // === TINDAK: SETUJUI / TOLAK ===
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $targetId = trim((string) ($_POST['id'] ?? ''));
-    $aksi = (string) ($_POST['action'] ?? '');
-    $alasan = trim((string) ($_POST['alasan'] ?? ''));
+    $aksi     = (string) ($_POST['action'] ?? '');
+    $alasan   = trim((string) ($_POST['alasan'] ?? ''));
 
     if (!ViewHelper::checkCsrf()) {
         $errorMsg = 'Sesi formulir kedaluwarsa. Muat ulang halaman lalu coba lagi.';
@@ -70,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // === DATA ===
-$where = ['u.status_pengajuan IS NOT NULL'];
+$where  = ['u.status_pengajuan IS NOT NULL','u.deleted_at IS NULL'];
 $params = [];
 if ($search !== '') {
     $where[] = '(u.nama ILIKE :s_name OR u.email ILIKE :s_email)';
@@ -113,9 +114,9 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Disposition: attachment; filename="tixora-pengajuan-akun-' . date('Ymd-His') . '.csv"');
     $out = fopen('php://output', 'w');
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // BOM untuk Excel
-    fputcsv($out, ['Nama', 'Email', 'WhatsApp', 'Institusi', 'Peran', 'Mengajukan', 'Status Pengajuan', 'Alasan Penolakan']);
+    CsvHelper::write($out, ['Nama', 'Surel', 'WhatsApp', 'Institusi', 'Peran', 'Mengajukan', 'Status Pengajuan', 'Alasan Penolakan']);
     while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        fputcsv($out, [
+        CsvHelper::write($out, [
             $r['nama'],
             $r['email'],
             $r['no_whatsapp'] ?? '',
@@ -157,13 +158,11 @@ if ($rows) {
                 ORDER BY h.user_id, h.created_at DESC");
         $historyStmt->execute($historyParams);
         foreach ($historyStmt->fetchAll(PDO::FETCH_ASSOC) as $history) {
-            $historyByUser[$history['user_id']][] = sprintf(
-                '%s · %s · %s%s',
+            $historyByUser[$history['user_id']][] = sprintf('%s · %s · %s%s',
                 AccountApplicationHelper::badge($history['new_status'])[1],
                 adm_tgl((string) $history['created_at'], true),
                 $history['admin_nama'],
-                !empty($history['reason']) ? ' · ' . $history['reason'] : ''
-            );
+                !empty($history['reason']) ? ' · ' . $history['reason'] : '');
         }
     }
 }
@@ -172,9 +171,9 @@ foreach ($rows as &$applicationRow) {
 }
 unset($applicationRow);
 
-$totalPengajuan = (int) $db->query("SELECT COUNT(*) FROM users WHERE status_pengajuan IS NOT NULL")->fetchColumn();
-$totalMenunggu = (int) $db->query("SELECT COUNT(*) FROM users WHERE status_pengajuan = 'MENUNGGU'")->fetchColumn();
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$totalPengajuan = (int) $db->query("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status_pengajuan IS NOT NULL")->fetchColumn();
+$totalMenunggu  = (int) $db->query("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status_pengajuan = 'MENUNGGU'")->fetchColumn();
+$menungguCount  = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $roleOptions = $db->query("
     SELECT DISTINCT r.id
@@ -218,38 +217,34 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                 <div class="head">
                     <div>
                         <h1 class="page-title">Notifikasi</h1>
-                        <p class="page-subtitle"><?= number_format($totalPengajuan, 0, ',', '.') ?> pengajuan
-                            akun<?= $totalMenunggu > 0 ? ' · ' . $totalMenunggu . ' menunggu' : '' ?></p>
+                        <p class="page-subtitle"><?= number_format($totalPengajuan, 0, ',', '.') ?> pengajuan akun<?= $totalMenunggu > 0 ? ' · ' . $totalMenunggu . ' menunggu' : '' ?></p>
                     </div>
                     <div class="head-actions">
                         <a href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['export' => 'csv'])) ?>"
-                            class="button secondary-button">Ekspor daftar</a>
+                           class="button secondary-button">Ekspor daftar</a>
                     </div>
                 </div>
 
                 <?php if ($successMsg !== ''): ?>
-                        <div class="alert alert-success" style="margin-bottom:16px"><?= adm_h($successMsg) ?></div>
+                    <div class="alert alert-success" style="margin-bottom:16px"><?= adm_h($successMsg) ?></div>
                 <?php endif; ?>
                 <?php if ($errorMsg !== ''): ?>
-                        <div class="alert alert-error" style="margin-bottom:16px"><?= adm_h($errorMsg) ?></div>
+                    <div class="alert alert-error" style="margin-bottom:16px"><?= adm_h($errorMsg) ?></div>
                 <?php endif; ?>
 
                 <form method="GET" action="<?= BASE_URL ?>/admin/permohonan-akun" class="pa-filter">
-                    <input type="text" name="search" class="input" placeholder="Cari nama atau email"
-                        value="<?= adm_h($search) ?>" aria-label="Cari nama atau email">
-                    <select name="role" class="input select-input pa-role" aria-label="Filter peran"
-                        onchange="this.form.submit()">
+                    <input type="text" name="search" class="input" placeholder="Cari nama atau surel"
+                        value="<?= adm_h($search) ?>" aria-label="Cari nama atau surel">
+                    <select name="role" class="input select-input pa-role" aria-label="Filter peran" onchange="this.form.submit()">
                         <option value="">Semua peran</option>
                         <?php foreach ($roleOptions as $rid): ?>
-                                <option value="<?= adm_h($rid) ?>" <?= $roleFilter === $rid ? 'selected' : '' ?>>
-                                    <?= adm_h(pa_role_label((string) $rid)[1]) ?></option>
+                            <option value="<?= adm_h($rid) ?>" <?= $roleFilter === $rid ? 'selected' : '' ?>><?= adm_h(pa_role_label((string) $rid)[1]) ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <select name="status" class="input select-input pa-stat" aria-label="Filter status"
-                        onchange="this.form.submit()">
+                    <select name="status" class="input select-input pa-stat" aria-label="Filter status" onchange="this.form.submit()">
                         <option value="">Semua status</option>
                         <?php foreach ($statusLabel as $key => $label): ?>
-                                <option value="<?= $key ?>" <?= $statusFilter === $key ? 'selected' : '' ?>><?= $label ?></option>
+                            <option value="<?= $key ?>" <?= $statusFilter === $key ? 'selected' : '' ?>><?= $label ?></option>
                         <?php endforeach; ?>
                     </select>
                     <noscript><button type="submit" class="button secondary-button">Terapkan</button></noscript>
@@ -258,7 +253,7 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                 <div class="tbl-card">
                     <div class="tbl-head">
                         <div class="tbl-cell ap-nama">NAMA</div>
-                        <div class="tbl-cell ap-email">SUREL</div>
+                        <div class="tbl-cell ap-surel">SUREL</div>
                         <div class="tbl-cell ap-peran">PERAN</div>
                         <div class="tbl-cell ap-tgl">MENGAJUKAN</div>
                         <div class="tbl-cell ap-status">STATUS PENGAJUAN</div>
@@ -266,55 +261,56 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                     </div>
 
                     <?php if (!empty($rows)): ?>
-                            <?php foreach ($rows as $r):
-                                $role = pa_role_label((string) $r['role_id']);
-                                $badge = AccountApplicationHelper::badge($r['status_pengajuan']);
-                                $tgl = $r['diajukan_pada'] ? adm_tgl((string) $r['diajukan_pada'], true) : '—';
-                                ?>
-                                    <div class="tbl-row">
-                                        <div class="tbl-cell ap-nama"><b><?= adm_h($r['nama']) ?></b></div>
-                                        <div class="tbl-cell ap-email"><?= adm_h($r['email']) ?></div>
-                                        <div class="tbl-cell ap-peran">
-                                            <span class="badge <?= $role[0] ?>"><span class="badge-dot"></span><?= $role[1] ?></span>
-                                        </div>
-                                        <div class="tbl-cell ap-tgl"><?= adm_h($tgl) ?></div>
-                                        <div class="tbl-cell ap-status">
-                                            <span class="badge <?= $badge[0] ?>"><span class="badge-dot"></span><?= $badge[1] ?></span>
-                                        </div>
-                                        <div class="tbl-cell tbl-right ap-aksi">
-                                            <button type="button" class="button secondary-button small-button" data-tindak
-                                                data-id="<?= adm_h($r['id']) ?>" data-nama="<?= adm_h($r['nama']) ?>"
-                                                data-email="<?= adm_h($r['email']) ?>" data-wa="<?= adm_h($r['no_whatsapp'] ?? '') ?>"
-                                                data-institusi="<?= adm_h($r['institusi'] ?? '') ?>" data-tgl="<?= adm_h($tgl) ?>"
-                                                data-status="<?= adm_h($r['status_pengajuan']) ?>"
-                                                data-status-label="<?= adm_h($badge[1]) ?>"
-                                                data-alasan="<?= adm_h($r['alasan_penolakan_akun'] ?? '') ?>"
-                                                data-ditinjau="<?= adm_h($r['ditinjau_pada'] ? adm_tgl((string) $r['ditinjau_pada'], true) : '') ?>"
-                                                data-reviewer="<?= adm_h($r['reviewer_nama'] ?? '') ?>"
-                                                data-history="<?= adm_h($r['history_summary'] ?? '') ?>">Tindak</button>
-                                        </div>
-                                    </div>
-                            <?php endforeach; ?>
-                    <?php else: ?>
-                            <div style="padding:32px 16px;text-align:center">
-                                <p class="slate"><?= ($search !== '' || $roleFilter !== '' || $statusFilter !== '')
-                                    ? 'Tidak ada pengajuan yang cocok dengan filter.'
-                                    : 'Belum ada pengajuan akun.' ?></p>
+                        <?php foreach ($rows as $r):
+                            $role  = pa_role_label((string) $r['role_id']);
+                            $badge = AccountApplicationHelper::badge($r['status_pengajuan']);
+                            $tgl   = $r['diajukan_pada'] ? adm_tgl((string) $r['diajukan_pada'], true) : '—';
+                        ?>
+                            <div class="tbl-row">
+                                <div class="tbl-cell ap-nama"><b><?= adm_h($r['nama']) ?></b></div>
+                                <div class="tbl-cell ap-surel"><?= adm_h($r['email']) ?></div>
+                                <div class="tbl-cell ap-peran">
+                                    <span class="badge <?= $role[0] ?>"><span class="badge-dot"></span><?= $role[1] ?></span>
+                                </div>
+                                <div class="tbl-cell ap-tgl"><?= adm_h($tgl) ?></div>
+                                <div class="tbl-cell ap-status">
+                                    <span class="badge <?= $badge[0] ?>"><span class="badge-dot"></span><?= $badge[1] ?></span>
+                                </div>
+                                <div class="tbl-cell tbl-right ap-aksi">
+                                    <button type="button" class="button secondary-button small-button"
+                                        data-tindak
+                                        data-id="<?= adm_h($r['id']) ?>"
+                                        data-nama="<?= adm_h($r['nama']) ?>"
+                                        data-email="<?= adm_h($r['email']) ?>"
+                                        data-wa="<?= adm_h($r['no_whatsapp'] ?? '') ?>"
+                                        data-institusi="<?= adm_h($r['institusi'] ?? '') ?>"
+                                        data-tgl="<?= adm_h($tgl) ?>"
+                                        data-status="<?= adm_h($r['status_pengajuan']) ?>"
+                                        data-status-label="<?= adm_h($badge[1]) ?>"
+                                        data-alasan="<?= adm_h($r['alasan_penolakan_akun'] ?? '') ?>"
+                                        data-ditinjau="<?= adm_h($r['ditinjau_pada'] ? adm_tgl((string) $r['ditinjau_pada'], true) : '') ?>"
+                                        data-reviewer="<?= adm_h($r['reviewer_nama'] ?? '') ?>"
+                                        data-history="<?= adm_h($r['history_summary'] ?? '') ?>">Tindak</button>
+                                </div>
                             </div>
+                        <?php endforeach; ?>
+                    <?php else: ?>
+                        <div style="padding:32px 16px;text-align:center">
+                            <p class="slate"><?= ($search !== '' || $roleFilter !== '' || $statusFilter !== '')
+                                ? 'Tidak ada pengajuan yang cocok dengan filter.'
+                                : 'Belum ada pengajuan akun.' ?></p>
+                        </div>
                     <?php endif; ?>
                 </div>
 
                 <?php if ($totalPages > 1): ?>
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 2px">
-                            <span class="slate"><?= number_format($totalFiltered, 0, ',', '.') ?> hasil · Halaman <?= $page ?>
-                                dari <?= $totalPages ?></span>
-                            <div style="display:flex;gap:8px">
-                                <?php if ($page > 1): ?><a class="button secondary-button small-button"
-                                            href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page - 1])) ?>">Sebelumnya</a><?php endif; ?>
-                                <?php if ($page < $totalPages): ?><a class="button secondary-button small-button"
-                                            href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page + 1])) ?>">Berikutnya</a><?php endif; ?>
-                            </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 2px">
+                        <span class="slate"><?= number_format($totalFiltered, 0, ',', '.') ?> hasil · Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                        <div style="display:flex;gap:8px">
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page - 1])) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="<?= BASE_URL ?>/admin/permohonan-akun<?= adm_h(pa_query($search, $roleFilter, $statusFilter, ['page' => $page + 1])) ?>">Berikutnya</a><?php endif; ?>
                         </div>
+                    </div>
                 <?php endif; ?>
 
                 <dialog class="dialog" id="dlg-tindak" data-base="<?= adm_h(BASE_URL) ?>">
@@ -328,7 +324,7 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                         <h3 class="dialog-title" id="tindak-judul">Tinjau pengajuan akun</h3>
                         <div class="pa-kv-list">
                             <div class="pa-kv"><span>Nama</span><b data-f="nama"></b></div>
-                            <div class="pa-kv"><span>Email</span><b data-f="email"></b></div>
+                            <div class="pa-kv"><span>Surel</span><b data-f="email"></b></div>
                             <div class="pa-kv"><span>WhatsApp</span><b data-f="wa"></b></div>
                             <div class="pa-kv"><span>Catatan</span><b data-f="institusi"></b></div>
                             <div class="pa-kv"><span>Mengajukan</span><b data-f="tgl"></b></div>
@@ -339,18 +335,15 @@ if (in_array($saved, ['approve', 'reject'], true) && preg_match($uuidRe, $savedU
                         </div>
 
                         <div id="tindak-alasan-wrap" style="margin-top:16px">
-                            <label class="field-label" for="tindak-alasan" id="tindak-alasan-label">Alasan penolakan
-                                (wajib bila menolak)</label>
+                            <label class="field-label" for="tindak-alasan" id="tindak-alasan-label">Alasan penolakan (wajib bila menolak)</label>
                             <textarea id="tindak-alasan" name="alasan" class="input" style="height:88px"></textarea>
                         </div>
 
                         <div class="dialog-actions">
                             <button type="button" class="button secondary-button" data-close>Tutup</button>
                             <a href="#" class="button secondary-button" id="tindak-lihat" hidden>Lihat penyelenggara</a>
-                            <button type="submit" name="action" value="reject" class="button danger-outline-button"
-                                id="tindak-tolak">Tolak</button>
-                            <button type="submit" name="action" value="approve" class="button primary-button"
-                                id="tindak-setujui">Setujui</button>
+                            <button type="submit" name="action" value="reject" class="button danger-outline-button" id="tindak-tolak">Tolak</button>
+                            <button type="submit" name="action" value="approve" class="button primary-button" id="tindak-setujui">Setujui</button>
                         </div>
                     </form>
                 </dialog>

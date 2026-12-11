@@ -10,6 +10,8 @@ require_once __DIR__ . '/../helpers/AdminNotificationHelper.php';
  * Controller Modul Admin (Pengelola Sistem Tixora)
  * Mengelola Dasbor Statistik, Antrean & Detail Event, Moderasi (Approve/Reject), Manajemen Pengguna, Laporan, dan Notifikasi.
  */
+require_once __DIR__ . "/../helpers/EventMetricsHelper.php";
+
 class AdminController
 {
     private PDO $db;
@@ -28,18 +30,18 @@ class AdminController
     public function getDashboardStats(): void
     {
         try {
-            $totalPengguna = (int) $this->db->query("SELECT COUNT(*) FROM users")->fetchColumn();
-            $totalAcara = (int) $this->db->query("SELECT COUNT(*) FROM events")->fetchColumn();
-            $totalTransaksi = (int) $this->db->query("SELECT COUNT(*) FROM tickets WHERE status_tiket != 'BATAL'")->fetchColumn();
-            $menungguTinjauan = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
-            $acaraTerbit = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'TERBIT'")->fetchColumn();
+            $totalPengguna = (int) $this->db->query("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL")->fetchColumn();
+            $totalAcara = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL")->fetchColumn();
+            $totalTransaksi = (int) $this->db->query("SELECT COUNT(*) FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id WHERE ev.deleted_at IS NULL AND " . PaymentHelper::OCCUPIED_SQL)->fetchColumn();
+            $menungguTinjauan = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+            $acaraTerbit = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'TERBIT'")->fetchColumn();
 
             // Event yang perlu tindakan (menunggu tinjauan)
             $stmtPerluTindakan = $this->db->query("
                 SELECT e.*, u.nama as owner_nama, u.email as owner_email 
                 FROM events e 
                 JOIN users u ON e.owner_id = u.id 
-                WHERE e.status_verifikasi = 'MENUNGGU_TINJAUAN' 
+                WHERE e.deleted_at IS NULL AND e.status_verifikasi = 'MENUNGGU_TINJAUAN'
                 ORDER BY e.created_at ASC LIMIT 5
             ");
             $perluTindakan = $stmtPerluTindakan->fetchAll();
@@ -87,7 +89,7 @@ class AdminController
             $search = trim((string) ($_GET['search'] ?? ''));
             $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
             $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
-            $where = [];
+            $where = ['e.deleted_at IS NULL'];
             $params = [];
             if ($status && strtoupper((string) $status) !== 'SEMUA') {
                 $where[] = 'e.status_verifikasi = :status';
@@ -112,10 +114,8 @@ class AdminController
             $offset = ($page - 1) * $perPage;
 
             $sql = "SELECT e.*, u.nama AS owner_nama, u.email AS owner_email,
-                       COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+                       " . EventMetricsHelper::seatCountSql() . " AS total_pendaftar
                     FROM events e JOIN users u ON e.owner_id = u.id
-                    LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                               WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
                     {$whereSql}
                     ORDER BY e.created_at ASC, e.id ASC LIMIT {$perPage} OFFSET {$offset}";
             $stmt = $this->db->prepare($sql);
@@ -139,7 +139,7 @@ class AdminController
                 SELECT e.*, u.id as owner_id, u.nama as owner_nama, u.email as owner_email, u.no_whatsapp as owner_whatsapp, u.institusi as owner_institusi
                 FROM events e
                 JOIN users u ON e.owner_id = u.id
-                WHERE e.id = :id
+                WHERE e.id = :id AND e.deleted_at IS NULL
             ");
             $stmt->execute(['id' => $eventId]);
             $event = $stmt->fetch();
@@ -251,7 +251,7 @@ class AdminController
             $search = trim((string) ($_GET['search'] ?? ''));
             $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
             $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
-            $whereSql = $search !== '' ? ' WHERE (u.nama ILIKE :search_name OR u.email ILIKE :search_email)' : '';
+            $whereSql = ' WHERE u.deleted_at IS NULL' . ($search !== '' ? ' AND (u.nama ILIKE :search_name OR u.email ILIKE :search_email)' : '');
             $pattern = '%' . addcslashes($search, '%_\\') . '%';
             $params = $search !== '' ? ['search_name' => $pattern, 'search_email' => $pattern] : [];
             $count = $this->db->prepare('SELECT COUNT(*) FROM users u' . $whereSql);
@@ -312,7 +312,7 @@ class AdminController
 
         try {
             $this->db->beginTransaction();
-            $stmtUser = $this->db->prepare("SELECT id, nama, is_active, alasan_suspensi FROM users WHERE id = :id FOR UPDATE");
+            $stmtUser = $this->db->prepare("SELECT id, nama, role_id, is_active, alasan_suspensi FROM users WHERE id = :id AND deleted_at IS NULL FOR UPDATE");
             $stmtUser->execute(['id' => $userId]);
             $user = $stmtUser->fetch(PDO::FETCH_ASSOC);
 
@@ -323,6 +323,10 @@ class AdminController
                 return;
             }
 
+            if ($user['role_id']===AuthHelper::ROLE_ADMIN) {
+                $this->db->rollBack(); http_response_code(403);
+                echo json_encode(['success'=>false,'message'=>'Akun admin tidak dapat ditangguhkan melalui endpoint ini.']); return;
+            }
             $previousActive = AuthHelper::isDatabaseBooleanTrue($user['is_active'] ?? false);
             $stmt = $this->db->prepare("UPDATE users
                 SET is_active = :is_active, alasan_suspensi = :alasan, updated_at = CURRENT_TIMESTAMP
@@ -373,16 +377,16 @@ class AdminController
     public function getAdminReports(): void
     {
         try {
-            $totalTiket = (int) $this->db->query("SELECT COUNT(*) FROM tickets WHERE status_tiket != 'BATAL'")->fetchColumn();
-            $totalEventTerbit = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'TERBIT'")->fetchColumn();
-            $totalUser = (int) $this->db->query("SELECT COUNT(*) FROM users")->fetchColumn();
+            $totalTiket = (int) $this->db->query("SELECT COUNT(*) FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id WHERE ev.deleted_at IS NULL AND " . PaymentHelper::OCCUPIED_SQL)->fetchColumn();
+            $totalEventTerbit = (int) $this->db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'TERBIT'")->fetchColumn();
+            $totalUser = (int) $this->db->query("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL")->fetchColumn();
 
             $stmtEvents = $this->db->query("
                 SELECT e.judul_event, e.kategori, e.tanggal_mulai, e.status_verifikasi, u.nama as owner_nama,
-                       (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status_tiket != 'BATAL') as pendaftar
+                       " . EventMetricsHelper::seatCountSql() . " as pendaftar
                 FROM events e
                 JOIN users u ON e.owner_id = u.id
-                ORDER BY e.created_at DESC
+                WHERE e.deleted_at IS NULL ORDER BY e.created_at DESC,e.id DESC
             ");
 
             echo json_encode([

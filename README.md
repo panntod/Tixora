@@ -116,7 +116,7 @@ Daftar notifikasi **tidak disimpan**; ia diturunkan dari data yang sudah ada seh
 
 Status baca disimpan per admin di tabel `admin_notification_state` (satu baris per admin: kapan terakhir menekan **Tandai semua dibaca**). Notifikasi yang waktunya lebih baru dari penanda itu dihitung belum dibaca. Logika ada di `api/helpers/AdminNotificationHelper.php` dan dipakai bersama oleh halaman dan API.
 
-`api/migrations/011_admin_notification_state.sql` hanya menambah tabel (idempotent). Halaman membuat tabel otomatis bila belum ada (`AdminNotificationHelper::ensureSchema`); `php bin/migrate.php` juga aman dijalankan. Tabel dan data lain tidak diubah.
+`api/migrations/011_admin_notification_state.sql` hanya menambah tabel (idempotent). `AdminNotificationHelper::ensureSchema` hanya memverifikasi schema/ledger. Terapkan migration melalui CLI atau wrapper DBeaver sebelum web start. Tabel dan data lain tidak diubah.
 
 ## Pengajuan Akun Penyelenggara
 
@@ -124,11 +124,11 @@ Route: `/admin/permohonan-akun` (diakses dari notifikasi "N pengajuan akun penye
 
 Penyelenggara yang mendaftar lewat form publik kini berstatus **MENUNGGU** dan baru bisa masuk setelah admin menyetujui. Admin memutuskan lewat tombol **Tindak** (setujui, atau tolak dengan alasan wajib; pengajuan yang ditolak boleh disetujui ulang). Login mengembalikan pesan 403 yang jelas untuk status MENUNGGU dan DITOLAK.
 
-Migrasi `api/migrations/012_pengajuan_akun_penyelenggara.sql` hanya **menambah** kolom di `users`: `status_pengajuan`, `diajukan_pada`, `ditinjau_oleh`, `ditinjau_pada`, `alasan_penolakan_akun`. Akun tanpa status (admin, peserta) tidak terpengaruh, dan penyelenggara yang sudah ada otomatis ditandai DISETUJUI sehingga tetap bisa masuk. Kolom dibuat otomatis saat registrasi penyelenggara atau halaman dibuka (`AccountApplicationHelper::ensureSchema`); `php bin/migrate.php` juga aman dijalankan.
+Migrasi `api/migrations/012_pengajuan_akun_penyelenggara.sql` hanya **menambah** kolom di `users`: `status_pengajuan`, `diajukan_pada`, `ditinjau_oleh`, `ditinjau_pada`, `alasan_penolakan_akun`. Akun tanpa status (admin, peserta) tidak terpengaruh, dan penyelenggara yang sudah ada otomatis ditandai DISETUJUI sehingga tetap bisa masuk. `AccountApplicationHelper::ensureSchema` hanya memverifikasi schema/ledger; tidak ada DDL dari request.
 
 ## Pengiriman email pemulihan kata sandi (Brevo)
 
-TIXORA menggunakan Brevo Transactional Email API (`POST https://api.brevo.com/v3/smtp/email`), bukan SMTP atau `mail()` PHP. Atur `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, dan `TIXORA_PUBLIC_URL` pada environment server. Sender harus sudah diverifikasi di akun Brevo. `TIXORA_PUBLIC_URL` harus menggunakan HTTPS di production. Jangan pernah menyimpan API key ke repository atau frontend.
+TIXORA menggunakan Brevo Transactional Email API (`POST https://api.brevo.com/v3/smtp/email`), bukan SMTP atau `mail()` PHP. Atur `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, dan `TIXORA_PUBLIC_URL` pada environment server. Sender harus sudah diverifikasi di akun Brevo. `TIXORA_PUBLIC_URL` harus menggunakan HTTPS di staging dan production. Jangan pernah menyimpan API key ke repository atau frontend.
 
 Uji satu alamat email yang Anda kuasai dengan `php bin/test-email.php alamat-tujuan@example.com` (atau jalankan melalui container). Pengujian eksternal membutuhkan API key valid, sender terverifikasi, ekstensi PHP cURL, dan akses jaringan.
 
@@ -151,3 +151,8 @@ Konfigurasi peta opsional: `TIXORA_MAP_TILE_URL` (template HTTPS berisi `{z}/{x}
 API spasial: `GET /api/spatial/events` (GeoJSON event terbit dalam viewport), `POST /api/spatial/nearby` (pencarian radius; koordinat dikirim dalam JSON body), dan `POST /api/spatial/geocode` (khusus EVENT_OWNER; pencarian alamat eksplisit menggunakan Nominatim, hasil di-cache 30 hari dan request global dibatasi maksimal satu per detik). Pencarian Nominatim bukan autocomplete. Heatmap Admin adalah visualisasi kepadatan titik event, bukan analisis statistik peserta atau wilayah.
 
 Dokumentasi lengkap: [`docs/SPATIAL_FEATURES.md`](docs/SPATIAL_FEATURES.md).
+
+
+## Catatan comprehensive hardening final
+
+Lihat [laporan Prioritas 2](docs/priority-2-system-optimization.md) dan [environment final](docs/environment.md). Migration terakhir 022, tanpa migration baru pada kedua prioritas. Gunakan `bin/health.php`, `bin/storage-audit.php`, `bin/maintenance-cleanup.php` untuk operasi, dan jalankan test murni `php bin/test-system-optimization.php` sebelum deploy. Aturan check-in tetap 60 menit sebelum mulai sampai sebelum selesai; pembayaran sandbox hanya opt-in nonproduction. Lokasi pengajuan tidak menjadi lokasi resmi sebelum approval. Media pada `assets/uploads` memerlukan volume persisten.

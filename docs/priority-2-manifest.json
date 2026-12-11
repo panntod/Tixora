@@ -1,0 +1,522 @@
+{
+  "baseline_original_zip": "Tixora-main (21).zip",
+  "baseline_original_sha256": "7b3fdb1720f5f0e5a4712102beff19e3117958f46bcc860524436f423008d681",
+  "priority_1_zip": "TIXORA_Priority_1_Critical_Hardening.zip",
+  "priority_1_sha256": "e539ecc3c0a4f09c6d501e06c19264c7cf74616211fa720fe6d6304e8394402e",
+  "priority_1_manual_removal": [
+    "api/config/qr_secret.key"
+  ],
+  "priority_1_manifest_hashes_verified": 54,
+  "migration_001_022_unchanged": true,
+  "file_count": 73,
+  "new_count": 11,
+  "modified_count": 62,
+  "deleted_paths": [],
+  "manifest_self_hash_excluded": "docs/priority-2-manifest.json",
+  "files": [
+    {
+      "path": ".dockerignore",
+      "status": "modified",
+      "sha256_before": "4293baaeb4a01779892caea46906bc7832de104cc9d81baa130a83664e088a57",
+      "sha256_after": "6773979995ddf4bfb7340f9284cb0278e96f33db6babe236c4d92c8a05dadfac",
+      "size_bytes": 518
+    },
+    {
+      "path": ".env.example",
+      "status": "modified",
+      "sha256_before": "cbe43d20562d2c834dc7b0b34837b96c4f06a2a236719bbf081c851399260bfa",
+      "sha256_after": "1b30be5bd793847ab67947c28c938efbc365237164c60ed003f4b9bb5f5273dc",
+      "size_bytes": 1135
+    },
+    {
+      "path": ".github/workflows/tixora-verification.yml",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "0f3fe861370fe50f3040d1eea9bde4d89e50bf6b11934328bda19cf5692eef98",
+      "size_bytes": 759
+    },
+    {
+      "path": ".gitignore",
+      "status": "modified",
+      "sha256_before": "434e2db3720f304532e8b5ca7624450faa3365261756cb29be0186f7bd242bc9",
+      "sha256_after": "396fca354effee4c1772d5060a7482563d56910945908efb7254e6beda232068",
+      "size_bytes": 258
+    },
+    {
+      "path": ".htaccess",
+      "status": "modified",
+      "sha256_before": "f9a3f72c094f4c0af8f21ac352dd716adae51060ba9eb8783ca85fcfcf86351a",
+      "sha256_after": "4ed0fa81e5b83a18a74e12a2316bba2383f49c84350c8eb4e8fda5cca2d7cbc1",
+      "size_bytes": 2210
+    },
+    {
+      "path": "DEPLOY.md",
+      "status": "modified",
+      "sha256_before": "de79241f866a67e8d20cf78644abcf92d8cd218dc5486b47a29225be5bbaa95e",
+      "sha256_after": "0b41337bc0c4a8f88df826a229560b89a739f96fdc7eb8a2ad546dcfc6245263",
+      "size_bytes": 5739
+    },
+    {
+      "path": "Dockerfile",
+      "status": "modified",
+      "sha256_before": "da9dcc6553f4e17c435f527c74ae4b9dda6569fe7b3d45156735eafe2e9a5fe3",
+      "sha256_after": "fe9efcbce2004db62f9c7f0352eeb82c617381c76efd018efc798d8482b01b68",
+      "size_bytes": 1561
+    },
+    {
+      "path": "README.md",
+      "status": "modified",
+      "sha256_before": "467e6716134fa43991e7745bb7ef5b0c3691224be206c3431583c84d3c32fdf3",
+      "sha256_after": "d25514ee88f5644f692154dd67b693493144e978fc0bc5fe1ce39db4374cf10e",
+      "size_bytes": 12092
+    },
+    {
+      "path": "api/controllers/AdminController.php",
+      "status": "modified",
+      "sha256_before": "e4ef580c45572f6f415e97f71158b08ea14d39adfdb3be285ad538c7e8a36b57",
+      "sha256_after": "659cae911b6ee80ad7764a87aef631888612c43257114db65bbdfd1073f95e8e",
+      "size_bytes": 21884
+    },
+    {
+      "path": "api/controllers/OwnerController.php",
+      "status": "modified",
+      "sha256_before": "f39844e3bed99308aa20d5f25ac3fdc89580d83df4724443741de7c11a7bd50b",
+      "sha256_after": "ad8c7b6037e5c0cbebd8127c556a17c716d3c1c95a8584b75ddff29636eb319c",
+      "size_bytes": 65065
+    },
+    {
+      "path": "api/controllers/ScannerController.php",
+      "status": "modified",
+      "sha256_before": "0d8d4a749026a40f863a3a963392989c39349c76321f152c66441f9a689cdffd",
+      "sha256_after": "3684e0818e07fcb99dbf596eb7d08ffa433446d6393dbe014a239596c6569c87",
+      "size_bytes": 11340
+    },
+    {
+      "path": "api/controllers/SpatialController.php",
+      "status": "modified",
+      "sha256_before": "7ba077a35fe450d69c078e3e93124bb920f0448241ca8f3b9ea76dfa1109f4e7",
+      "sha256_after": "25aa898b80ef445753587aa0d403ee5e8eb5517dbed1003d1b4ce65e7820586b",
+      "size_bytes": 19713
+    },
+    {
+      "path": "api/controllers/UserController.php",
+      "status": "modified",
+      "sha256_before": "bac234fb2b1402baf7e408b1f99c61e275b8e4968e71da6ac57ca63cc3497782",
+      "sha256_after": "143f1986ef286646b8b40ddd4cb806acd32e7783cd924f1fa05fd923e3245dad",
+      "size_bytes": 21893
+    },
+    {
+      "path": "api/helpers/AccountApplicationHelper.php",
+      "status": "modified",
+      "sha256_before": "6777bc60954e60de094bd9c2e094bf78a150e2411cc67e8878ed744c5795fc81",
+      "sha256_after": "b32134a7fe824a53b321606059dec13e9304d97c1912db7e138bb437fe734bca",
+      "size_bytes": 4691
+    },
+    {
+      "path": "api/helpers/AccountLifecycleHelper.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "b108177e44cd081dd0f946d3228f0a5ec4cf9d5ef9c397ea1b9ee863fb3b9174",
+      "size_bytes": 3908
+    },
+    {
+      "path": "api/helpers/AdminNotificationHelper.php",
+      "status": "modified",
+      "sha256_before": "6ab8db0fcd0dabf5223a6aec67d0409c145568409dfd12ae4c04c3ad2e198bb6",
+      "sha256_after": "65c9f000dabc9feba764ef79351a74ebdb2f7ee114ba381468a10956e5ff19a7",
+      "size_bytes": 14782
+    },
+    {
+      "path": "api/helpers/CsvHelper.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "43ccd456a1cf627d2eda45f15b33f8931a122638c7c4dc1cebe68265b73a7768",
+      "size_bytes": 792
+    },
+    {
+      "path": "api/helpers/EventHelper.php",
+      "status": "modified",
+      "sha256_before": "96e4765d8eaabed5d83de0dbda28f0d20676a8301ecbd447142f51e57b17067e",
+      "sha256_after": "0ba06350ad04a84946dcafeb8bcde32d7efd23b0e3691daf731b909f7755c1a7",
+      "size_bytes": 17741
+    },
+    {
+      "path": "api/helpers/EventLocationHelper.php",
+      "status": "modified",
+      "sha256_before": "ab11d781dfdbe57e96b5a7e40967fbb13b1be3cbc43dc63f7023f927e5ab3014",
+      "sha256_after": "55e12ce534b3d5a4b2b82b932d7066aba53f3e940b73bddda0ff35c2752ebb5e",
+      "size_bytes": 18863
+    },
+    {
+      "path": "api/helpers/EventMetricsHelper.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "8add235b845a231ff7a2c2f6fec9763ca3c271294e7836609a34cb9ce4de16ab",
+      "size_bytes": 3329
+    },
+    {
+      "path": "api/helpers/EventWorkflowHelper.php",
+      "status": "modified",
+      "sha256_before": "e5e11c3da0b5d931f67da8b6101194c1457351260dc9ce3818a86435ba05f834",
+      "sha256_after": "7d79b223b53805287d1a6f0ebc53c9055dc421be5b54fbe1374f7d75783c67b8",
+      "size_bytes": 12790
+    },
+    {
+      "path": "api/helpers/PaymentHelper.php",
+      "status": "modified",
+      "sha256_before": "f85315c37827fa1405b54acef37628402aed0d7b8ebea849a83906bbc7e6b6fe",
+      "sha256_after": "dd673a621a1c50f54d291ff43db821a2fbd2d1b5142f647e232e83855129209f",
+      "size_bytes": 17847
+    },
+    {
+      "path": "api/helpers/SpatialHelper.php",
+      "status": "modified",
+      "sha256_before": "042a896cdde8bdd7d687975a0d6b451e1f198288c8cc8756fa29e12469285f25",
+      "sha256_after": "77fc11eb3debc39de366b1a2d3f019d8f8865a74cf912a15e773a38f3606ba2b",
+      "size_bytes": 6902
+    },
+    {
+      "path": "api/helpers/UploadHelper.php",
+      "status": "modified",
+      "sha256_before": "f33de3903f7c4b523151998f4828bcc7a17ddbb08df3ede0ea51a6a6a1108e2b",
+      "sha256_after": "37021ec774e7be7047ecfa746611a04759b59901b2a2e1f1a06f55f2076d2064",
+      "size_bytes": 3761
+    },
+    {
+      "path": "assets/spatial-maps.js",
+      "status": "modified",
+      "sha256_before": "6b11b3910a9e04cacb5e49e632053921489c91701f388944cc5ad61c2b3caedf",
+      "sha256_after": "9c8245cb09d053fb9456ce4016c9dfd05b16fbff4613e38aab02d399b0fcfa4f",
+      "size_bytes": 41317
+    },
+    {
+      "path": "assets/uploads/.htaccess",
+      "status": "modified",
+      "sha256_before": "b593a3175ce7427fee26b9294c455e64edebaee73618cffbfed5db8be714ea09",
+      "sha256_after": "4026f41f649133b90f3eec1f81433ac8aa165230f52b9c0e793229453a79c957",
+      "size_bytes": 403
+    },
+    {
+      "path": "bin/health.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "8731a42f477510d01efb4eb91faa958c33d83c7969359f359d9479efef7a0325",
+      "size_bytes": 1508
+    },
+    {
+      "path": "bin/maintenance-cleanup.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "1ea59ec842f6d339def0240f267aff5a9a191b327c7db3493db7daf93724ee62",
+      "size_bytes": 1717
+    },
+    {
+      "path": "bin/storage-audit.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "0a8bd64ef358923b73ea9f7427a743c6d9fefd2dfdabe28c6ddd9613a350ea3f",
+      "size_bytes": 1745
+    },
+    {
+      "path": "bin/test-email.php",
+      "status": "modified",
+      "sha256_before": "eae30953eb822adfa8674b4426634d99e0537fff247200eed177488209318873",
+      "sha256_after": "a338623b90676eefed9ea04e54ec97013b838220d307cc5fcb3108531d453ff5",
+      "size_bytes": 1269
+    },
+    {
+      "path": "bin/test-spatial.php",
+      "status": "modified",
+      "sha256_before": "585bff992d8db5890e937ce8538785791aea462f9347a8afd54f3cc5dd5a0805",
+      "sha256_after": "bae39dc8c4bce73d26e5259d4a27f5a4ad910b08f1fb212cf184f0f159509a83",
+      "size_bytes": 4502
+    },
+    {
+      "path": "bin/test-system-optimization-db.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "d17c3759ebf0e6e196dca1b31d7d8e3782aaa2f3d225ade2a384089ac07785fc",
+      "size_bytes": 4505
+    },
+    {
+      "path": "bin/test-system-optimization.php",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "5501284753af93690b1b0bebfeca35f3eb331b6406e3c1393ec3f20352435e38",
+      "size_bytes": 3663
+    },
+    {
+      "path": "docker-compose.yml",
+      "status": "modified",
+      "sha256_before": "5bb4500f3ae994d0e84171f970f04d64e3a512aca7b445f6e058af9e8d083926",
+      "sha256_after": "c8498b7eaf72adf5a39a2b37d9be041937a62285bdcfc54989607fd9458f1547",
+      "size_bytes": 437
+    },
+    {
+      "path": "docker/apache.conf",
+      "status": "modified",
+      "sha256_before": "52b8e66b1f579cf1709bc64ab5be29e58d60301a5e4cacdf870f3e7f48425bd9",
+      "sha256_after": "a5862316957349fd8e3c6804b7a82cbd120882fc8077754d2f00833f24040863",
+      "size_bytes": 1218
+    },
+    {
+      "path": "docker/docker-entrypoint.sh",
+      "status": "modified",
+      "sha256_before": "29d690a94aae35bb9725c8735b79101eb624de9f7c09290571ac2f9f34f12d9b",
+      "sha256_after": "b148f45ab7f19db6eebda9d1bc1ef97c6d428cf984233395b451fb8aea3af612",
+      "size_bytes": 1466
+    },
+    {
+      "path": "docs/PASSWORD_RESET.md",
+      "status": "modified",
+      "sha256_before": "f43fd064cf61c20aad19f3b3642919800aa63014231c00353dae9caca1af45f1",
+      "sha256_after": "24e527f448697d77d2f17a5d79d36a0e170e60a47b69c8db59d216e151798cfc",
+      "size_bytes": 4616
+    },
+    {
+      "path": "docs/README.md",
+      "status": "modified",
+      "sha256_before": "31282fb0df8f2eeb8f4dc79fbe649cdad932d15f8244bd0dd733d3f9779c78c5",
+      "sha256_after": "a92e4aa22d78fffd041dd0c92f8aeb8d0addbbd3ab2b2ff97830151d2c59e376",
+      "size_bytes": 2402
+    },
+    {
+      "path": "docs/SPATIAL_FEATURES.md",
+      "status": "modified",
+      "sha256_before": "628c9dbf31fe292a1dc70c8e843229754b9bbfae1a7c1725b7183900db7b56dc",
+      "sha256_after": "81f47623004c1832176da665c1d9a2b1ebebffd67676cb12638a6e093f3d7170",
+      "size_bytes": 13865
+    },
+    {
+      "path": "docs/api.md",
+      "status": "modified",
+      "sha256_before": "0284294db9c9c4336dc738eda8e7ac66a4ac0e2eccf068aaedc16433eb51f5a7",
+      "sha256_after": "30a16b385f1de2d1fb0d758690e8c19eab5fa05f1d7094e122db9d19d4802378",
+      "size_bytes": 8692
+    },
+    {
+      "path": "docs/architecture.md",
+      "status": "modified",
+      "sha256_before": "9dcff8239095b72258aaf6feb7b2642e1e315749e471f4585397c8fe13e59293",
+      "sha256_after": "80aa34592f303c8edf766ea6dc4eb5e0200d5ebf787cdc1eca5f574f4a597d46",
+      "size_bytes": 6410
+    },
+    {
+      "path": "docs/business-process.md",
+      "status": "modified",
+      "sha256_before": "744dfa54f5965f9277373886490403c4b6c32245041a8cbb2a0e4f527eda117b",
+      "sha256_after": "b07760437a8967a2b5d6a57a34c181968cf919b2830396749b396a45eb41c104",
+      "size_bytes": 6129
+    },
+    {
+      "path": "docs/database.md",
+      "status": "modified",
+      "sha256_before": "17c81c6303eb4f4d04a9d4ea3f1076acc3ff65b4bc5cec2465627ede35c7ab1a",
+      "sha256_after": "887c5ab531b990ad71ce3ffe633f6fa191ac3acf082d7cd35cb7dc4265cd6277",
+      "size_bytes": 7099
+    },
+    {
+      "path": "docs/development.md",
+      "status": "modified",
+      "sha256_before": "b1b68cd4f4437b411359d40b66a066b5c5c791c8bdebe3b76113a09bb1a5036a",
+      "sha256_after": "db55c8de2cae0a96290dcf505693370c077cb9d1c8e4bf5c0925bf97ef371cb7",
+      "size_bytes": 5525
+    },
+    {
+      "path": "docs/environment.md",
+      "status": "modified",
+      "sha256_before": "c7696afc8c48a9c7f1473159d3f6185fcda3879745c5ae594d9746b681800f73",
+      "sha256_after": "c5ce6327796bec2ba90d834cff3a3c41d99646b00aceda3c6fb44f7c597039c8",
+      "size_bytes": 18448
+    },
+    {
+      "path": "docs/performance-operations.md",
+      "status": "modified",
+      "sha256_before": "a4e339eb10ead2d008e3f7c8a925ec68b71d429089699c06f675146e125acf62",
+      "sha256_after": "a6b33fc03f0ee5d996354d85602e11eb000bbd89ba7daf967840217bb64b1a41",
+      "size_bytes": 7171
+    },
+    {
+      "path": "docs/priority-2-system-optimization.md",
+      "status": "added",
+      "sha256_before": null,
+      "sha256_after": "4f29e68588f16e0266502af5cfc941c61b0fd5556aba17f871d493ce0a18e0ff",
+      "size_bytes": 35606
+    },
+    {
+      "path": "docs/team-guide.md",
+      "status": "modified",
+      "sha256_before": "fd70aea68181f61e481951c7dc798fde5e42962b0a89884784414d5a57893782",
+      "sha256_after": "4b58b5734a41a4c0106e2e2f7bf8afdcf1eb6b27068a70f49eb712ce33c95a3a",
+      "size_bytes": 4183
+    },
+    {
+      "path": "pages/admin/antrean-acara.php",
+      "status": "modified",
+      "sha256_before": "5838c63103f13a6d5da179c2ccb0bfb19d2452b45ac56d04fc862dc04dc6511b",
+      "sha256_after": "02f4e58c216f38414915c159fd2aff7901e4896e5dd68e92bad6937fe832e552",
+      "size_bytes": 8619
+    },
+    {
+      "path": "pages/admin/detail-pengguna.php",
+      "status": "modified",
+      "sha256_before": "30f7537c35902306c2cd963b396e766171277686852245830e80b2b0d9caf50f",
+      "sha256_after": "232d5af738e500955e3b8919f2dad16f7c3359c449a97b6c463dd6c16204584f",
+      "size_bytes": 15342
+    },
+    {
+      "path": "pages/admin/index.php",
+      "status": "modified",
+      "sha256_before": "3f17b2345615cddaa0971264f2260b72cad3db2d4bcc34c65082fd220402ebfd",
+      "sha256_after": "cbdb751050fc819fc5139d22db09190e235af5bf39bc408f3dda62e465279bb6",
+      "size_bytes": 13711
+    },
+    {
+      "path": "pages/admin/laporan.php",
+      "status": "modified",
+      "sha256_before": "ce76799c6d2c1e9d873a7e8bfe5fb32efbbd414fb8a843b55e143878d725893f",
+      "sha256_after": "65cc64d462ee7d014669561116e56aa02d5f7d0e6475e3815d53d54ea217003e",
+      "size_bytes": 16329
+    },
+    {
+      "path": "pages/admin/notifikasi.php",
+      "status": "modified",
+      "sha256_before": "f6bbf62a39ac4ed43f2a543ba8cfa8a58776237c5a4cef889baaa83ab41efd7c",
+      "sha256_after": "2ccfbea50d1a53dfe12425520c23c83a30c911ed791e38911747dea5fad491c9",
+      "size_bytes": 5621
+    },
+    {
+      "path": "pages/admin/pengguna.php",
+      "status": "modified",
+      "sha256_before": "f4d1b96fa55bf33758047db525fc5b272be76c100e6586d9071860b92876a768",
+      "sha256_after": "c56fd57950e51d99dd8e847828b3127623b21c3b932696f846a6ab3e3a47c9c2",
+      "size_bytes": 8649
+    },
+    {
+      "path": "pages/admin/penyelenggara.php",
+      "status": "modified",
+      "sha256_before": "c648fbbfd92c70f76cfa06e0fbfeab4331c6ec08852d0826d849f7539a2767d0",
+      "sha256_after": "e5e112c3158c2d531b56ff05f9177d554c9daa2c565b023acebabd50ce812f10",
+      "size_bytes": 21778
+    },
+    {
+      "path": "pages/admin/permohonan-akun.php",
+      "status": "modified",
+      "sha256_before": "44603ce14b4bf392380272c8a6e356fa4df9491f29ee4a9e5bda9534b83ebd35",
+      "sha256_after": "930a0b323e589b71bc8cfec9d7ee7b42edbff5278400dca3d91cf62453a57f00",
+      "size_bytes": 22482
+    },
+    {
+      "path": "pages/admin/sebaran-spasial.php",
+      "status": "modified",
+      "sha256_before": "f1466466f3346ff2242b9fdff33cce5dd57b8a9845c2d0265abac1f8ed7f96c9",
+      "sha256_after": "c2ddf52d8ce532655a3b954bf000b0210eb0c0b633dea243a3c3de4641cf357a",
+      "size_bytes": 4291
+    },
+    {
+      "path": "pages/admin/tinjauan-acara.php",
+      "status": "modified",
+      "sha256_before": "3701a6265a672be239fc6ae7e2208d7878507b091fd1fa042eb4679188865666",
+      "sha256_after": "7d399bbb8e39fe8d05e25f7f7447b77d898d16ce64cf98f0cc9754a92e7431b5",
+      "size_bytes": 25415
+    },
+    {
+      "path": "pages/event-owner/acara-saya.php",
+      "status": "modified",
+      "sha256_before": "5b5b6ebd1bf1268a71359fe9582818a2ac9229c99ff43d23fbe9264b8b2cc11e",
+      "sha256_after": "cc3fa07a3daea6f4b0ef254c2744bda098566e4cc2f9ca43903aefe59233f9b4",
+      "size_bytes": 11824
+    },
+    {
+      "path": "pages/event-owner/analitik.php",
+      "status": "modified",
+      "sha256_before": "d8ef47db2b8f0b77c6606e6e88582244cfcfd51d52cf7f4c443a3869f5e97454",
+      "sha256_after": "368d70bbf084c2201ae0ce1b0b91cc6f845e40144a4c59bd4185c4c40c7102b6",
+      "size_bytes": 6211
+    },
+    {
+      "path": "pages/event-owner/buat-acara/buat-acara-rundown.php",
+      "status": "modified",
+      "sha256_before": "24a7325c8f279956fc8bb3b944707a1f8f4e66e19cd279181ee440d39139420c",
+      "sha256_after": "c4287efac477e4e97fe91164091dcb0aed7abfef6ed648bb06110bafe83f8179",
+      "size_bytes": 21251
+    },
+    {
+      "path": "pages/event-owner/buat-acara/buat-acara-tiket.php",
+      "status": "modified",
+      "sha256_before": "53b92b909815027455a99b56e8a3635f3d55de835ab5709dfa23cb814d65d542",
+      "sha256_after": "fd69085addbcf2a7343dd74e4dfd97d7e55cc57cfa1cc766b27e2a58104f25bb",
+      "size_bytes": 15456
+    },
+    {
+      "path": "pages/event-owner/buat-acara/index.php",
+      "status": "modified",
+      "sha256_before": "b8467bd27210bef6bf4a78664d23cc55651477678b2fee442fcaeb83b98aaa79",
+      "sha256_after": "3e24b0724b28796146c8e0190c87d8fa808b8a169235ef78d95afef2dee41c3f",
+      "size_bytes": 23003
+    },
+    {
+      "path": "pages/event-owner/event-layout.php",
+      "status": "modified",
+      "sha256_before": "d6767cc36e9c057316d0cad63b3c28b356e99585f0b019c6a5e1ffa6bbabcfd9",
+      "sha256_after": "985897c9cb9a3e9580a728c4ada76b36d21a3f22cbb03c1c848a3fcf4de378b8",
+      "size_bytes": 12107
+    },
+    {
+      "path": "pages/event-owner/index.php",
+      "status": "modified",
+      "sha256_before": "df1a33f4bf545847d1aceb48be6940885dad997a1e38080deb90efbdfef20d51",
+      "sha256_after": "2ef24b42b28130ab548c8cc3059a4e488a8efbaa1c1743786b8fb79f1365cbb0",
+      "size_bytes": 9581
+    },
+    {
+      "path": "pages/event-owner/pengaturan-acara.php",
+      "status": "modified",
+      "sha256_before": "86ba07c1a93f804cd92b8ff76323c9cdd0e3bd297a4c8cd688fd6e6da8ce184a",
+      "sha256_after": "2f1c37131a0c75da5038393567d0e7bf7eac8f31830bfae3ebcf4182f469e012",
+      "size_bytes": 11590
+    },
+    {
+      "path": "pages/event-owner/pengaturan.php",
+      "status": "modified",
+      "sha256_before": "1c7d7fc0c98153d62d55b3f9fc39b18bfa1888e3add422296185d35e9f82659e",
+      "sha256_after": "15825e3fdc9e1d96cecca956299cd52c4fe6a82fccf261e763eb13ef6b48f8b3",
+      "size_bytes": 10556
+    },
+    {
+      "path": "pages/event-owner/peserta.php",
+      "status": "modified",
+      "sha256_before": "31c8132b3e8e8a335a6ff3e52234763994a2a07b59029f06d3fa1273886dbfd2",
+      "sha256_after": "9a147f378fb2b3adb74822cf2fb84ffc9a66f7fd138d58585ec0f1e4c049e3f1",
+      "size_bytes": 11598
+    },
+    {
+      "path": "pages/event-owner/rab.php",
+      "status": "modified",
+      "sha256_before": "34596b615185d00f3e535930df91f885fe25222a8c2a30a79a49b74c425ebd2d",
+      "sha256_after": "da7fea8d4366513f669848cca6aed5fdb0d6eaa3531403be9aed19e364667d85",
+      "size_bytes": 9469
+    },
+    {
+      "path": "pages/user/akun.php",
+      "status": "modified",
+      "sha256_before": "ebb78f0f77be36cb8dbff148f989c3c3bb06baaf8c3fe04ef45166cbb9413cd6",
+      "sha256_after": "69e92a22c0f648dcaf782ea12bc2ea7d709ae66d9927fdddec4b865dace0223e",
+      "size_bytes": 11602
+    },
+    {
+      "path": "pages/user/pendaftaran.php",
+      "status": "modified",
+      "sha256_before": "f5b0afae761c84eca6114c45b4fafcad1b42940949dcc0af9c9bbb263e0f179c",
+      "sha256_after": "3b51b186c06501e1df5689676dd9f44c182ae169a69e34ad0530e2fce7cc3a7a",
+      "size_bytes": 25494
+    },
+    {
+      "path": "pages/user/tiket-saya.php",
+      "status": "modified",
+      "sha256_before": "f3105cffdc0da76992a6f511374db30514dd4728c42d7eb88ed38606e596adae",
+      "sha256_after": "436a1be3b787e913d939bf839e9a27ddfd6c691f36505e4d01c30837bf1b6021",
+      "size_bytes": 15608
+    }
+  ]
+}

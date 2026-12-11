@@ -52,7 +52,7 @@ final class AccountApplicationHelper
 
         $db->beginTransaction();
         try {
-            $lock = $db->prepare("SELECT id, status_pengajuan FROM users WHERE id = :id AND role_id = :role FOR UPDATE");
+            $lock = $db->prepare("SELECT id, status_pengajuan FROM users WHERE id = :id AND role_id = :role AND deleted_at IS NULL FOR UPDATE");
             $lock->execute(['id' => $userId, 'role' => AuthHelper::ROLE_EVENT_OWNER]);
             $user = $lock->fetch(PDO::FETCH_ASSOC);
             if (!$user) {

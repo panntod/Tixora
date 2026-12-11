@@ -23,7 +23,7 @@ Environment variable server:
 - `BREVO_API_KEY`: API key privat Brevo.
 - `MAIL_FROM_ADDRESS`: alamat sender yang diverifikasi.
 - `MAIL_FROM_NAME`: nama pengirim.
-- `TIXORA_PUBLIC_URL`: origin kanonis (HTTPS pada production).
+- `TIXORA_PUBLIC_URL`: origin kanonis (HTTPS pada staging dan production).
 - `APP_ENV`: `production` untuk menerapkan validasi HTTPS.
 
 Endpoint: `POST https://api.brevo.com/v3/smtp/email`. Header autentikasi `api-key` dikirim hanya dari backend. Request berisi `sender`, `to`, `subject`, dan satu jenis body. Implementasi memilih `htmlContent`; `textContent` hanya digunakan oleh helper bila HTML tidak disediakan, karena endpoint Brevo mendokumentasikan satu body type per request. Aplikasi menganggap pengiriman diterima hanya jika status HTTP `201`, response JSON valid, dan `messageId` tersedia. Timeout koneksi 8 detik dan total 20 detik; verifikasi TLS tetap aktif.
@@ -57,7 +57,7 @@ Jalankan pemeriksaan sintaks dengan `find . -name '*.php' -print0 | xargs -0 -n1
 - HTTP 400: periksa sender dan format penerima.
 - HTTP 429: tunggu dan periksa batas provider.
 - HTTP 5xx/timeout: periksa status layanan dan jaringan; pengguna dapat meminta tautan baru sesuai rate limit.
-- URL reset salah: pastikan `TIXORA_PUBLIC_URL` merupakan origin publik yang benar, tanpa slash akhir, dan HTTPS pada production.
+- URL reset salah: pastikan `TIXORA_PUBLIC_URL` merupakan origin publik yang benar, tanpa slash akhir, dan HTTPS pada staging dan production.
 
 ## Rollback
 

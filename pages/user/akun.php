@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
+require_once __DIR__ . '/../../api/helpers/AccountLifecycleHelper.php';
 $db = ViewHelper::getDb();
 
 $currentUser = ViewHelper::requireLogin();
@@ -61,69 +62,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             else $errorMsg = 'Kata sandi telah berubah. Login kembali.';
         }
     } elseif ($action === 'delete_account') {
-        $role = $currentUser['role'] ?? '';
-        if ($role === AuthHelper::ROLE_ADMIN) {
-            $errorMsg = 'Akun admin tidak dapat dihapus dari halaman ini.';
-        } elseif ($role === AuthHelper::ROLE_EVENT_OWNER) {
-            // Cek event aktif sebelum delete
-            $stmtCheck = $db->prepare("
-            SELECT COUNT(*) FROM events
-            WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')
-        ");
-            $stmtCheck->execute(['id' => $currentUser['id']]);
-            $activeCount = (int) $stmtCheck->fetchColumn();
-            if ($activeCount > 0) {
-                $errorMsg = "Akun tidak dapat dihapus karena masih memiliki {$activeCount} acara aktif. "
-                    . "Batalkan acara terlebih dahulu (Pengaturan → Batalkan acara).";
-            } else {
-                // Lanjut delete di bawah
-                try {
-                    $stmt = $db->prepare("UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL");
-                    $stmt->execute(['id' => $currentUser['id']]);
-
-                    $_SESSION = [];
-                    if (ini_get('session.use_cookies')) {
-                        $p = session_get_cookie_params();
-                        setcookie(session_name(), '', [
-                            'expires' => time() - 42000,
-                            'path' => $p['path'],
-                            'domain' => $p['domain'],
-                            'secure' => $p['secure'],
-                            'httponly' => $p['httponly'],
-                            'samesite' => $p['samesite'] ?? 'Lax',
-                        ]);
-                    }
-                    session_destroy();
-                    header('Location: ' . BASE_URL . '/login');
-                    exit;
-                } catch (PDOException $e) {
-                    $errorMsg = 'Akun tidak dapat dihapus saat ini. Coba lagi nanti.';
-                }
-            }
-        } else {
-            try {
-                $stmt = $db->prepare("UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL");
-                $stmt->execute(['id' => $currentUser['id']]);
-
-                $_SESSION = [];
-                if (ini_get('session.use_cookies')) {
-                    $p = session_get_cookie_params();
-                    setcookie(session_name(), '', [
-                        'expires' => time() - 42000,
-                        'path' => $p['path'],
-                        'domain' => $p['domain'],
-                        'secure' => $p['secure'],
-                        'httponly' => $p['httponly'],
-                        'samesite' => $p['samesite'] ?? 'Lax',
-                    ]);
-                }
-                session_destroy();
-                header('Location: ' . BASE_URL . '/login');
-                exit;
-            } catch (PDOException $e) {
-                $errorMsg = 'Akun tidak dapat dihapus saat ini. Coba lagi nanti.';
-            }
-        }
+        try {
+            AccountLifecycleHelper::retire($db,(string)$currentUser['id'],(string)$currentUser['role']);
+            AuthHelper::destroySession();
+            header('Location: ' . BASE_URL . '/login'); exit;
+        } catch (DomainException $e) { $errorMsg=$e->getMessage(); }
+        catch (Throwable $e) { AppLogger::error('account','retire',$e); $errorMsg='Akun tidak dapat dihapus saat ini. Coba lagi nanti.'; }
     }
 }
 
@@ -250,12 +194,12 @@ $initials = strtoupper(mb_substr($user['nama'] ?? 'User', 0, 2));
 
                     <?php if ($user['role'] === AuthHelper::ROLE_USER): ?>
                         <form method="POST" action="" class="card delete-account-card"
-                            onsubmit="return confirm('Yakin ingin menghapus akun? Tiket dan riwayat akan hilang permanen.')">
+                            onsubmit="return confirm('Yakin ingin menghapus akun? Akses akun dinonaktifkan; histori tetap disimpan.')">
                             <?= ViewHelper::csrfField() ?>
                             <input type="hidden" name="action" value="delete_account">
                             <div>
                                 <h2 class="delete-account-title">Hapus akun</h2>
-                                <p class="help">Tiket dan riwayat pendaftaran akan hilang permanen</p>
+                                <p class="help">Akses akun dinonaktifkan; tiket dan riwayat disimpan sebagai histori</p>
                             </div>
                             <button type="submit" class="button secondary-button danger-outline-button">Hapus akun</button>
                         </form>

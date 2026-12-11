@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/event-layout.php';
+require_once __DIR__ . '/../../api/helpers/EventMetricsHelper.php';
 $db = ViewHelper::getDb();
 
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -35,12 +36,8 @@ $totalPages = max(1, (int) ceil($totalFiltered / $perPage));
 $page = min($page, $totalPages);
 $offset = ($page - 1) * $perPage;
 
-$sql = "SELECT e.*, COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+$sql = "SELECT e.*, " . EventMetricsHelper::seatCountSql() . " AS total_pendaftar
     FROM events e
-    LEFT JOIN (
-        SELECT event_id, COUNT(*) AS total_pendaftar
-        FROM tickets WHERE status_tiket <> 'BATAL' GROUP BY event_id
-    ) tc ON tc.event_id = e.id
     WHERE {$whereSql}
     ORDER BY e.created_at DESC, e.id DESC
     LIMIT {$perPage} OFFSET {$offset}";

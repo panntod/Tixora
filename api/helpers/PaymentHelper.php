@@ -104,7 +104,7 @@ class PaymentHelper
     }
 
     /** Read-only seat predicate for public counts (alias t=tickets, ev=events, p=payments). */
-    public const OCCUPIED_SQL = "(t.status_tiket IN ('AKTIF','SUDAH_PAKAI') OR (t.status_tiket='MENUNGGU_PEMBAYARAN' AND p.status='MENUNGGU' AND LEAST(p.batas_waktu,ev.tanggal_mulai)>clock_timestamp()::timestamp))";
+    public const OCCUPIED_SQL = "(t.deleted_at IS NULL AND (t.status_tiket IN ('AKTIF','SUDAH_PAKAI') OR (t.status_tiket='MENUNGGU_PEMBAYARAN' AND p.status='MENUNGGU' AND LEAST(p.batas_waktu,ev.tanggal_mulai)>statement_timestamp()::timestamp)))";
 
     public static function expireForOrder(PDO $db,string $orderId,string $userId): void
     {
@@ -147,7 +147,13 @@ class PaymentHelper
     {
         $stmt=$db->prepare('SELECT e.id,e.status_verifikasi,e.deleted_at,e.tanggal_mulai FROM events e JOIN tickets t ON t.event_id=e.id JOIN payments p ON p.ticket_id=t.id WHERE p.order_id=:order AND p.user_id=:uid FOR UPDATE OF e');
         $stmt->execute(['order'=>$orderId,'uid'=>$userId]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $event=$stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($event) {
+            require_once __DIR__.'/AccountLifecycleHelper.php';
+            try { AccountLifecycleHelper::lockRole($db,$userId,AuthHelper::ROLE_USER,false,PHP_SAPI==='cli'?null:(string)($_SESSION['auth_fingerprint']??'')); }
+            catch(DomainException $e) { return null; }
+        }
+        return $event;
     }
     public static function chooseMethod(PDO $db,string $orderId,string $userId,string $method): bool
     {

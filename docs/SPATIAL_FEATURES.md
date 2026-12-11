@@ -230,3 +230,8 @@ DB/PostGIS integration, API HTTP, browser rendering, Nominatim and tile access r
 ## 11. Operational rollback
 
 The migration is additive. Roll back application code first only if required. Do not automatically drop `events.location`, `spatial_geocode_cache`, the GiST index, or PostGIS after coordinate values exist. A schema rollback must be a separately reviewed migration with data-retention approval. Existing events, tickets, payment data, and workflows are not deleted by migration 020.
+
+
+## Catatan comprehensive hardening final
+
+Lihat [laporan Prioritas 2](priority-2-system-optimization.md) dan [environment final](environment.md). Migration terakhir 022, tanpa migration baru pada kedua prioritas. Gunakan `bin/health.php`, `bin/storage-audit.php`, `bin/maintenance-cleanup.php` untuk operasi, dan jalankan test murni `php bin/test-system-optimization.php` sebelum deploy. Aturan check-in tetap 60 menit sebelum mulai sampai sebelum selesai; pembayaran sandbox hanya opt-in nonproduction. Lokasi pengajuan tidak menjadi lokasi resmi sebelum approval. Media pada `assets/uploads` memerlukan volume persisten.

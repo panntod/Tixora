@@ -123,13 +123,13 @@ $tableRows = [
                             <h2 class="card-title">Zona berbahaya</h2>
                             <?php if ($canDelete): ?>
                                 <div class="row-between">
-                                    <p class="slate" style="font-size:14px;line-height:21px;max-width:560px">Menghapus draf acara menghilangkan seluruh data acara ini secara permanen, termasuk tiket, rundown, RAB, dan panitia.</p>
+                                    <p class="slate" style="font-size:14px;line-height:21px;max-width:560px">Draf disembunyikan dari daftar acara. Data dan riwayat terkait tetap tersimpan untuk integritas.</p>
                                     <button type="button" id="btn-hapus" class="button danger-outline-button" style="cursor:pointer">Hapus acara</button>
                                 </div>
                             <?php endif; ?>
                             <?php if ($canCancel): ?>
                                 <div class="row-between">
-                                    <p class="slate" style="font-size:14px;line-height:21px;max-width:560px">Membatalkan acara menghentikan penjualan dan membatalkan semua tiket yang sudah terjual. Tindakan ini tidak dapat dibatalkan.</p>
+                                    <p class="slate" style="font-size:14px;line-height:21px;max-width:560px">Membatalkan acara menghentikan penjualan dan membatalkan tiket yang belum digunakan, tanpa menghapus riwayat pembayaran atau kehadiran. Tindakan ini tidak dapat dibatalkan.</p>
                                     <button type="button" id="btn-batalkan" class="button danger-outline-button" style="cursor:pointer">Batalkan acara</button>
                                 </div>
                             <?php endif; ?>
@@ -185,7 +185,7 @@ EO::close('<script>
     }, "Gagal membatalkan acara. Coba lagi.", back("batal")));
     if (d) d.addEventListener("click", () => run(d, "delete-event", "DELETE", {
         title: "Hapus acara ini?",
-        text: "Draf \u201c" + judul + "\u201d akan dihapus permanen beserta tiket, rundown, RAB, dan panitia di dalamnya. Tindakan ini tidak dapat dibatalkan.",
+        text: "Draf \u201c" + judul + "\u201d akan disembunyikan dari daftar aktif. Data terkait tetap disimpan sebagai histori.",
         confirmLabel: "Hapus acara",
         tone: "danger"
     }, "Gagal menghapus acara. Coba lagi.", () => { location.href = listUrl; }));

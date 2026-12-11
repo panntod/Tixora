@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/EventHelper.php' : __DIR__ . '/../../api/helpers/EventHelper.php';
 require_once __DIR__ . '/event-layout.php';
+require_once __DIR__ . '/../../api/helpers/AccountLifecycleHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -64,30 +65,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete_account') {
-        $stmt = $db->prepare("SELECT COUNT(*) FROM events WHERE owner_id = :id AND deleted_at IS NULL AND status_verifikasi IN ('DRAF','MENUNGGU_TINJAUAN','DISETUJUI','TERBIT')");
-        $stmt->execute(['id' => $owner['id']]);
-        $aktif = (int) $stmt->fetchColumn();
-        if ($aktif > 0) {
-            $errorMsg = "Penyelenggara tidak dapat dihapus karena masih memiliki {$aktif} acara aktif. Hapus draf atau batalkan acara terlebih dahulu (tab Pengaturan pada acara).";
-        } else {
-            try {
-                $db->prepare('UPDATE users SET deleted_at=clock_timestamp(),is_active=FALSE,updated_at=clock_timestamp() WHERE id=:id AND deleted_at IS NULL')->execute(['id' => $owner['id']]);
-                $_SESSION = [];
-                if (ini_get('session.use_cookies')) {
-                    $p = session_get_cookie_params();
-                    setcookie(session_name(), '', [
-                        'expires' => time() - 42000, 'path' => $p['path'], 'domain' => $p['domain'],
-                        'secure' => $p['secure'], 'httponly' => $p['httponly'], 'samesite' => $p['samesite'] ?? 'Lax',
-                    ]);
-                }
-                session_destroy();
-                header('Location: ' . BASE_URL . '/login');
-                exit;
-            } catch (PDOException $e) {
-                error_log('[TIXORA] hapus akun EO: ' . ' SQLSTATE=' . $e->getCode());
-                $errorMsg = 'Penyelenggara tidak dapat dihapus saat ini. Coba lagi nanti.';
-            }
-        }
+        try {
+            AccountLifecycleHelper::retire($db,(string)$owner['id'],AuthHelper::ROLE_EVENT_OWNER);
+            AuthHelper::destroySession();
+            header('Location: ' . BASE_URL . '/login'); exit;
+        } catch (DomainException $e) { $errorMsg=$e->getMessage(); }
+        catch (Throwable $e) { AppLogger::error('owner','retire',$e); $errorMsg='Penyelenggara tidak dapat dihapus saat ini. Coba lagi nanti.'; }
     }
 }
 
@@ -169,13 +152,13 @@ $inisial = mb_strtoupper(mb_substr(trim((string) $u['nama']) !== '' ? trim((stri
                     <div class="card">
                         <form method="POST" class="row-between" style="margin:0"
                             data-dlg-title="Hapus penyelenggara ini?"
-                            data-dlg-text="Akun penyelenggara beserta tiket dan riwayat acaranya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+                            data-dlg-text="Akun penyelenggara dinonaktifkan; tiket dan riwayat acara tetap disimpan."
                             data-dlg-confirm="Hapus penyelenggara" data-dlg-tone="danger">
                             <?= ViewHelper::csrfField() ?>
                             <input type="hidden" name="action" value="delete_account">
                             <div>
                                 <h2 class="card-title" style="font-size:16px;margin:0 0 4px">Hapus penyelenggara</h2>
-                                <p class="slate" style="font-size:14px;line-height:21px;margin:0">Tiket dan riwayat acara akan hilang permanen.</p>
+                                <p class="slate" style="font-size:14px;line-height:21px;margin:0">Akses akun dinonaktifkan; histori acara tetap disimpan.</p>
                             </div>
                             <button type="submit" class="button danger-outline-button" style="cursor:pointer">Hapus penyelenggara</button>
                         </form>

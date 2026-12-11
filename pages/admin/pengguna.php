@@ -7,14 +7,14 @@ $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 
 $activePage = 'pengguna';
 
-$search = trim($_GET['search'] ?? '');
+$search     = trim($_GET['search'] ?? '');
 $roleFilter = trim($_GET['role'] ?? '');
 
 $sql = "
     SELECT u.id, u.nama, u.email, u.role_id, u.is_active, u.created_at, r.nama AS role_nama
     FROM users u
     JOIN roles r ON u.role_id = r.id
-    WHERE 1=1
+    WHERE u.deleted_at IS NULL
 ";
 $params = [];
 
@@ -33,13 +33,9 @@ if ($roleFilter !== '') {
 }
 $perPage = 25;
 $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
-$countSql = "SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.id WHERE 1=1";
-if ($search !== '') {
-    $countSql .= " AND (u.nama ILIKE :s_name OR u.email ILIKE :s_email)";
-}
-if ($roleFilter !== '') {
-    $countSql .= " AND u.role_id = :role";
-}
+$countSql = "SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.id WHERE u.deleted_at IS NULL";
+if ($search !== '') { $countSql .= " AND (u.nama ILIKE :s_name OR u.email ILIKE :s_email)"; }
+if ($roleFilter !== '') { $countSql .= " AND u.role_id = :role"; }
 $countStmt = $db->prepare($countSql);
 $countStmt->execute($params);
 $totalFiltered = (int) $countStmt->fetchColumn();
@@ -55,13 +51,13 @@ foreach ($users as &$userRow) {
 }
 unset($userRow);
 
-$totalCount = (int) $db->query("SELECT COUNT(*) FROM users")->fetchColumn();
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$totalCount    = (int)$db->query("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL")->fetchColumn();
+$menungguCount = (int)$db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $roleCounts = $db->query("
     SELECT r.id, r.nama, COUNT(u.id) AS cnt
     FROM roles r
-    LEFT JOIN users u ON u.role_id = r.id
+    LEFT JOIN users u ON u.role_id = r.id AND u.deleted_at IS NULL
     GROUP BY r.id, r.nama
     ORDER BY r.nama
 ")->fetchAll();
@@ -69,9 +65,9 @@ $roleCounts = $db->query("
 function roleBadge(string $roleId): array
 {
     return match ($roleId) {
-        AuthHelper::ROLE_ADMIN => ['badge-neutral', 'Admin'],
-        AuthHelper::ROLE_EVENT_OWNER => ['badge-info', 'Penyelenggara'],
-        default => ['badge-purple', 'Peserta'],
+        AuthHelper::ROLE_ADMIN        => ['badge-neutral', 'Admin'],
+        AuthHelper::ROLE_EVENT_OWNER  => ['badge-info', 'Penyelenggara'],
+        default                       => ['badge-purple', 'Peserta'],
     };
 }
 ?>
@@ -102,7 +98,7 @@ function roleBadge(string $roleId): array
 
                 <form method="GET" action="" class="filter-bar">
                     <input type="text" name="search" class="input" style="flex:1;width:auto"
-                        placeholder="Cari nama atau email..." value="<?= htmlspecialchars($search) ?>">
+                        placeholder="Cari nama atau surel..." value="<?= htmlspecialchars($search) ?>">
                     <?php if ($roleFilter !== ''): ?>
                         <input type="hidden" name="role" value="<?= htmlspecialchars($roleFilter) ?>">
                     <?php endif; ?>
@@ -113,18 +109,15 @@ function roleBadge(string $roleId): array
                     <?php
                     $urlSemua = BASE_URL . '/admin/pengguna' . ($search !== '' ? '?search=' . urlencode($search) : '');
                     ?>
-                    <a href="<?= $urlSemua ?>" class="chip <?= $roleFilter === '' ? 'chip-active' : '' ?>"
-                        style="text-decoration:none">
+                    <a href="<?= $urlSemua ?>" class="chip <?= $roleFilter === '' ? 'chip-active' : '' ?>" style="text-decoration:none">
                         Semua <?= $totalCount ?>
                     </a>
                     <?php foreach ($roleCounts as $rc):
                         $urlRole = BASE_URL . '/admin/pengguna?role=' . urlencode($rc['id']);
-                        if ($search !== '')
-                            $urlRole .= '&search=' . urlencode($search);
-                        ?>
-                        <a href="<?= $urlRole ?>" class="chip <?= $roleFilter === $rc['id'] ? 'chip-active' : '' ?>"
-                            style="text-decoration:none">
-                            <?= htmlspecialchars($rc['nama']) ?>     <?= (int) $rc['cnt'] ?>
+                        if ($search !== '') $urlRole .= '&search=' . urlencode($search);
+                    ?>
+                        <a href="<?= $urlRole ?>" class="chip <?= $roleFilter === $rc['id'] ? 'chip-active' : '' ?>" style="text-decoration:none">
+                            <?= htmlspecialchars($rc['nama']) ?> <?= (int)$rc['cnt'] ?>
                         </a>
                     <?php endforeach; ?>
                 </div>
@@ -140,16 +133,14 @@ function roleBadge(string $roleId): array
                     </div>
 
                     <?php if (!empty($users)): ?>
-                        <?php foreach ($users as $u):
-                            $badge = roleBadge($u['role_id']); ?>
+                        <?php foreach ($users as $u): $badge = roleBadge($u['role_id']); ?>
                             <div class="tbl-row">
                                 <div class="tbl-cell" style="width:220px"><b><?= htmlspecialchars($u['nama']) ?></b></div>
                                 <div class="tbl-cell" style="width:280px"><?= htmlspecialchars($u['email']) ?></div>
                                 <div class="tbl-cell" style="width:160px">
                                     <span class="badge <?= $badge[0] ?>"><span class="badge-dot"></span><?= $badge[1] ?></span>
                                 </div>
-                                <div class="tbl-cell" style="width:130px"><?= date('d M Y', strtotime($u['created_at'])) ?>
-                                </div>
+                                <div class="tbl-cell" style="width:130px"><?= date('d M Y', strtotime($u['created_at'])) ?></div>
                                 <div class="tbl-cell" style="width:150px">
                                     <span class="badge <?= $u['is_active'] ? 'badge-success' : 'badge-error' ?>">
                                         <span class="badge-dot"></span><?= $u['is_active'] ? 'Aktif' : 'Ditangguhkan' ?>
@@ -157,7 +148,7 @@ function roleBadge(string $roleId): array
                                 </div>
                                 <div class="tbl-cell tbl-right" style="width:120px">
                                     <a href="<?= BASE_URL ?>/admin/detail-pengguna?id=<?= urlencode($u['id']) ?>"
-                                        class="button secondary-button small-button" style="text-decoration:none">Detail</a>
+                                       class="button secondary-button small-button" style="text-decoration:none">Detail</a>
                                 </div>
                             </div>
                         <?php endforeach; ?>
@@ -169,13 +160,10 @@ function roleBadge(string $roleId): array
                 </div>
                 <?php if ($totalPages > 1): ?>
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
-                        <span class="slate"><?= number_format($totalFiltered) ?> hasil · Halaman <?= $page ?> dari
-                            <?= $totalPages ?></span>
+                        <span class="slate"><?= number_format($totalFiltered) ?> hasil · Halaman <?= $page ?> dari <?= $totalPages ?></span>
                         <div style="display:flex;gap:8px">
-                            <?php if ($page > 1): ?><a class="button secondary-button small-button"
-                                    href="?<?= htmlspecialchars(http_build_query(array_filter(['search' => $search, 'role' => $roleFilter, 'page' => $page - 1]))) ?>">Sebelumnya</a><?php endif; ?>
-                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button"
-                                    href="?<?= htmlspecialchars(http_build_query(array_filter(['search' => $search, 'role' => $roleFilter, 'page' => $page + 1]))) ?>">Berikutnya</a><?php endif; ?>
+                            <?php if ($page > 1): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'role'=>$roleFilter,'page'=>$page-1]))) ?>">Sebelumnya</a><?php endif; ?>
+                            <?php if ($page < $totalPages): ?><a class="button secondary-button small-button" href="?<?= htmlspecialchars(http_build_query(array_filter(['search'=>$search,'role'=>$roleFilter,'page'=>$page+1]))) ?>">Berikutnya</a><?php endif; ?>
                         </div>
                     </div>
                 <?php endif; ?>

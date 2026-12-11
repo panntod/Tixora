@@ -32,7 +32,7 @@ $feed        = AdminNotificationHelper::feed($db, (string) $admin['id']);
 $belumDibaca = $feed['belum_dibaca'];
 $items       = AdminNotificationHelper::filter($feed['items'], $filter);
 
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $chips = [
     'semua'          => 'Semua',

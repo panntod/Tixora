@@ -3,18 +3,19 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/_helpers.php';
+require_once __DIR__ . '/../../api/helpers/EventMetricsHelper.php';
 $db = ViewHelper::getDb();
 
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 $activePage = 'dashboard';
 
 // ---- Ringkasan angka ----
-$totalPengguna = (int) $db->query("SELECT COUNT(*) FROM users")->fetchColumn();
-$penggunaBaruMinggu = (int) $db->query("SELECT COUNT(*) FROM users WHERE created_at >= NOW() - INTERVAL '7 days'")->fetchColumn();
-$penggunaBaruHariIni = (int) $db->query("SELECT COUNT(*) FROM users WHERE created_at::date = CURRENT_DATE")->fetchColumn();
+$userCounts=$db->query("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE created_at >= NOW()-INTERVAL '7 days') AS minggu,
+    COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE) AS hari FROM users WHERE deleted_at IS NULL")->fetch();
+$totalPengguna=(int)$userCounts['total']; $penggunaBaruMinggu=(int)$userCounts['minggu']; $penggunaBaruHariIni=(int)$userCounts['hari'];
 
 $statusCounts = [];
-foreach ($db->query("SELECT status_verifikasi, COUNT(*) AS cnt FROM events GROUP BY status_verifikasi")->fetchAll() as $r) {
+foreach ($db->query("SELECT status_verifikasi, COUNT(*) AS cnt FROM events WHERE deleted_at IS NULL GROUP BY status_verifikasi")->fetchAll() as $r) {
     $k = adm_status_norm($r['status_verifikasi']);
     $statusCounts[$k] = ($statusCounts[$k] ?? 0) + (int) $r['cnt'];
 }
@@ -34,8 +35,8 @@ $antrean = $db->query("
            (SELECT COUNT(*) FROM event_submission_logs l WHERE l.event_id = e.id AND l.status = 'MENUNGGU_TINJAUAN') AS jumlah_pengajuan
     FROM events e
     JOIN users u ON e.owner_id = u.id
-    WHERE e.status_verifikasi = 'MENUNGGU_TINJAUAN'
-    ORDER BY diajukan ASC
+    WHERE e.status_verifikasi = 'MENUNGGU_TINJAUAN' AND e.deleted_at IS NULL
+    ORDER BY diajukan ASC,e.id ASC LIMIT 5
 ")->fetchAll();
 $terlama = $antrean ? $antrean[0]['diajukan'] : null;
 $perluTindakan = array_slice($antrean, 0, 5);
@@ -83,7 +84,9 @@ if ($penggunaBaruHariIni > 0) {
 $stmtReg = $db->query("
     SELECT d::date AS hari, COUNT(t.id) AS jumlah
     FROM generate_series(CURRENT_DATE - 13, CURRENT_DATE, INTERVAL '1 day') d
-    LEFT JOIN tickets t ON t.waktu_daftar::date = d::date AND t.status_tiket <> 'BATAL'
+    LEFT JOIN (SELECT t.id,t.waktu_daftar FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id
+        WHERE ev.deleted_at IS NULL AND t.waktu_daftar >= CURRENT_DATE-13 AND " . PaymentHelper::OCCUPIED_SQL . ") t
+      ON t.waktu_daftar >= d AND t.waktu_daftar < d + INTERVAL '1 day'
     GROUP BY d
     ORDER BY d
 ");

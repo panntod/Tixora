@@ -113,6 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$lock->fetchColumn()) {
                     throw new DomainException('Acara tidak lagi dapat disunting. Muat ulang halaman.');
                 }
+                require_once __DIR__.'/../../../api/helpers/AccountLifecycleHelper.php';
+                AccountLifecycleHelper::lockActor($db,(string)$owner['id'],AuthHelper::ROLE_EVENT_OWNER);
                 $count = $db->prepare("SELECT COUNT(*) FROM tickets WHERE event_id = :id AND status_tiket <> 'BATAL'");
                 $count->execute(['id' => $event['id']]);
                 if ((int) $count->fetchColumn() > array_sum(array_column($parsed, 'kuota'))) {

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once defined('ROOT_DIR') ? ROOT_DIR . '/api/helpers/ViewHelper.php' : __DIR__ . '/../../api/helpers/ViewHelper.php';
 require_once __DIR__ . '/event-layout.php';
+require_once __DIR__ . '/../../api/helpers/CsvHelper.php';
 
 $db = ViewHelper::getDb();
 $owner = ViewHelper::requireLogin(AuthHelper::ROLE_EVENT_OWNER);
@@ -17,7 +18,7 @@ $categories = EO::categories($db, $id);
 
 // Pendaftaran per hari (tiket tidak batal), HARI_GRAFIK hari terakhir termasuk hari ini.
 $stmt = $db->prepare("SELECT waktu_daftar::date AS hari, COUNT(*) AS n
-                      FROM tickets WHERE event_id = :id AND status_tiket <> 'BATAL'
+                      FROM tickets t JOIN events ev ON ev.id=t.event_id LEFT JOIN payments p ON p.ticket_id=t.id WHERE t.event_id = :id AND " . PaymentHelper::OCCUPIED_SQL . "
                         AND waktu_daftar >= CURRENT_DATE - (:span || ' days')::interval
                       GROUP BY 1");
 $stmt->execute(['id' => $id, 'span' => HARI_GRAFIK - 1]);
@@ -34,20 +35,13 @@ if (($_GET['export'] ?? '') === 'csv') {
     header('Content-Disposition: attachment; filename="pendaftaran-per-hari-' . date('Ymd') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['Tanggal', 'Pendaftar']);
+    CsvHelper::write($out, ['Tanggal', 'Pendaftar']);
     
     // Sanitasi CSV injection (meski data di sini bukan input user langsung,
     // konsisten dengan laporan admin & proteksi terhadap perubahan query di masa depan).
-    $csvSafe = static function ($v): string {
-        $s = (string) $v;
-        if ($s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)) {
-            return "'" . $s;
-        }
-        return $s;
-    };
 
     foreach ($series as $s) {
-        fputcsv($out, [$csvSafe($s['hari']), $s['n']]);
+        CsvHelper::write($out, [CsvHelper::cell($s['hari']), $s['n']]);
     }
     exit;
 }
@@ -62,7 +56,7 @@ foreach ($series as $s) {
 $last10 = array_slice($series, -HARI_RATA2);
 $rata = (int) round(array_sum(array_column($last10, 'n')) / HARI_RATA2);
 
-$totalPendapatan = array_sum(array_map(static fn($c) => (float) $c['pendapatan'], $categories));
+$totalPendapatan = (float)$stats['pendapatan'];
 $namaKategori = implode(', ', array_column($categories, 'nama_kategori'));
 
 $actions = '<a href="' . EO::e(EO::url('analitik', $id, ['export' => 'csv'])) . '" class="button secondary-button" style="text-decoration:none;cursor:pointer">Ekspor CSV</a>';

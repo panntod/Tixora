@@ -196,18 +196,16 @@ final class SpatialController
         $identifier = hash('sha256', 'tixora:' . $type . ':' . $ip);
         try {
             $this->db->beginTransaction();
+            $this->db->exec("SET LOCAL lock_timeout = '2s'");
             $lock = $this->db->prepare('SELECT pg_advisory_xact_lock(hashtext(:lock_key)::bigint)');
             $lock->execute(['lock_key' => $identifier . ':' . $type]);
-            // Keep the active identifier's history bounded; the existing index supports this cleanup.
-            $cleanup = $this->db->prepare("DELETE FROM rate_limits WHERE identifier = :identifier AND attempt_type = :type AND created_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'");
-            $cleanup->execute(['identifier' => $identifier, 'type' => $type]);
-            $count = $this->db->prepare("SELECT COUNT(*) FROM rate_limits WHERE identifier = :identifier AND attempt_type = :type AND created_at > CURRENT_TIMESTAMP - make_interval(mins => CAST(:minutes AS integer))");
+            $count = $this->db->prepare("SELECT COUNT(*) FROM rate_limits WHERE identifier = :identifier AND attempt_type = :type AND created_at > clock_timestamp()::timestamp - make_interval(mins => CAST(:minutes AS integer))");
             $count->execute(['identifier' => $identifier, 'type' => $type, 'minutes' => (string) $windowMinutes]);
             if ((int) $count->fetchColumn() >= $maximum) {
                 $this->db->rollBack();
                 ApiResponse::error('Terlalu banyak permintaan peta. Tunggu beberapa saat lalu coba lagi.', 'SPATIAL_RATE_LIMITED', ['limit' => $maximum, 'window_minutes' => $windowMinutes], 429);
             }
-            $insert = $this->db->prepare('INSERT INTO rate_limits (identifier, attempt_type, success) VALUES (:identifier, :type, TRUE)');
+            $insert = $this->db->prepare('INSERT INTO rate_limits (identifier, attempt_type, success, created_at) VALUES (:identifier, :type, TRUE, clock_timestamp()::timestamp)');
             $insert->execute(['identifier' => $identifier, 'type' => $type]);
             $this->db->commit();
         } catch (Throwable $e) {
@@ -234,42 +232,45 @@ final class SpatialController
             ApiResponse::error('Layanan pencarian alamat belum tersedia pada server ini.', 'GEOCODER_UNAVAILABLE', null, 503);
         }
 
+        header('Cache-Control: no-store');
+        $publicUrl = ConfigHelper::publicUrl();
         $normalized = mb_strtolower(preg_replace('/\s+/u', ' ', $query) ?? $query, 'UTF-8');
         $queryHash = hash('sha256', 'nominatim:id:' . $normalized);
         try {
-            $cached = $this->db->prepare('SELECT results FROM spatial_geocode_cache WHERE query_hash = :hash AND expires_at > CURRENT_TIMESTAMP');
+            $cached = $this->db->prepare('SELECT results FROM spatial_geocode_cache WHERE query_hash = :hash AND expires_at > clock_timestamp()::timestamp');
             $cached->execute(['hash' => $queryHash]);
             $cachedResults = $cached->fetchColumn();
             if ($cachedResults !== false) {
                 $decoded = is_array($cachedResults) ? $cachedResults : json_decode((string) $cachedResults, true);
                 if (is_array($decoded)) {
-                    ApiResponse::success('Hasil pencarian alamat dari cache.', ['results' => $decoded, 'cached' => true]);
+                    ApiResponse::success('Hasil pencarian alamat dari cache.', ['results' => SpatialHelper::sanitizeGeocodeResults($decoded), 'cached' => true]);
                 }
             }
 
             // Nominatim public policy: maximum one request per second per application.
             // Advisory transaction lock serializes misses across concurrent PHP workers.
             $this->db->beginTransaction();
-            $this->db->query("SELECT pg_advisory_xact_lock(772020)");
-            // Expiry index bounds cache growth; cleanup runs only on cache misses.
-            $this->db->exec("DELETE FROM spatial_geocode_cache WHERE expires_at <= CURRENT_TIMESTAMP");
-            $cached = $this->db->prepare('SELECT results FROM spatial_geocode_cache WHERE query_hash = :hash AND expires_at > CURRENT_TIMESTAMP');
+            $this->db->exec("SET LOCAL lock_timeout = '2s'");
+            $locked=$this->db->query("SELECT pg_try_advisory_xact_lock(772020)")->fetchColumn();
+            if (!AuthHelper::isDatabaseBooleanTrue($locked)) {
+                $this->db->rollBack();
+                ApiResponse::error('Pencarian alamat sedang diproses. Coba lagi sebentar.', 'GEOCODER_RATE_LIMITED', ['retry_after_seconds'=>1], 429);
+            }
+            $cached = $this->db->prepare('SELECT results FROM spatial_geocode_cache WHERE query_hash = :hash AND expires_at > clock_timestamp()::timestamp');
             $cached->execute(['hash' => $queryHash]);
             $cachedResults = $cached->fetchColumn();
             if ($cachedResults !== false) {
                 $this->db->commit();
                 $decoded = is_array($cachedResults) ? $cachedResults : json_decode((string) $cachedResults, true);
-                ApiResponse::success('Hasil pencarian alamat dari cache.', ['results' => is_array($decoded) ? $decoded : [], 'cached' => true]);
+                ApiResponse::success('Hasil pencarian alamat dari cache.', ['results' => is_array($decoded) ? SpatialHelper::sanitizeGeocodeResults($decoded) : [], 'cached' => true]);
             }
 
-            $recentRequest = $this->db->query("SELECT EXISTS (SELECT 1 FROM rate_limits WHERE identifier = 'TIXORA_NOMINATIM' AND attempt_type = 'geocode' AND created_at > CURRENT_TIMESTAMP - INTERVAL '1 second')")->fetchColumn();
+            $recentRequest = $this->db->query("SELECT EXISTS (SELECT 1 FROM rate_limits WHERE identifier = 'TIXORA_NOMINATIM' AND attempt_type = 'geocode' AND created_at > clock_timestamp()::timestamp - INTERVAL '1 second')")->fetchColumn();
             if (in_array(strtolower((string) $recentRequest), ['1', 't', 'true'], true)) {
                 $this->db->rollBack();
                 ApiResponse::error('Pencarian alamat sedang dibatasi. Tunggu sebentar lalu coba lagi.', 'GEOCODER_RATE_LIMITED', ['retry_after_seconds' => 1], 429);
             }
-            $this->db->exec("DELETE FROM rate_limits WHERE identifier = 'TIXORA_NOMINATIM' AND attempt_type = 'geocode' AND created_at < CURRENT_TIMESTAMP - INTERVAL '1 minute'");
-            $this->db->exec("INSERT INTO rate_limits (identifier, attempt_type, success) VALUES ('TIXORA_NOMINATIM', 'geocode', TRUE)");
-            $this->db->commit();
+            // Keep the transaction advisory lock during the bounded provider request.
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) { $this->db->rollBack(); }
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
@@ -277,7 +278,6 @@ final class SpatialController
         }
 
         $userAgent = 'TIXORA/1.0';
-        $publicUrl = trim((string) (getenv('TIXORA_PUBLIC_URL') ?: ''));
         if ($publicUrl !== '') {
             $parts = parse_url($publicUrl);
             if (is_array($parts) && !empty($parts['host']) && in_array(strtolower((string) ($parts['scheme'] ?? '')), ['https', 'http'], true)) {
@@ -294,10 +294,16 @@ final class SpatialController
         ], '', '&', PHP_QUERY_RFC3986);
         $ch = curl_init($url);
         if ($ch === false) {
+            $this->db->rollBack();
             ApiResponse::error('Layanan pencarian alamat tidak dapat dimulai.', 'GEOCODER_UNAVAILABLE', null, 503);
         }
+        $body = '';
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$body): int {
+                if (strlen($body)+strlen($chunk)>1048576) return 0;
+                $body.=$chunk; return strlen($chunk);
+            },
             CURLOPT_HTTPGET => true,
             CURLOPT_HTTPHEADER => ['Accept: application/json', 'Accept-Language: id'],
             CURLOPT_USERAGENT => $userAgent,
@@ -310,12 +316,21 @@ final class SpatialController
         $response = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
+        // Record even failed provider attempts; release the global lock only after completion.
+        try {
+            $this->db->exec("INSERT INTO rate_limits (identifier, attempt_type, success, created_at) VALUES ('TIXORA_NOMINATIM', 'geocode', TRUE, clock_timestamp()::timestamp)");
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            AppLogger::error(__CLASS__, __FUNCTION__, $e);
+            ApiResponse::error('Pembatasan provider belum tersedia.', 'GEOCODER_CACHE_UNAVAILABLE', null, 503);
+        }
         if ($response === false || $status !== 200) {
             AppLogger::error(__CLASS__, __FUNCTION__, null, ['http_status' => $status]);
             ApiResponse::error('Penyedia pencarian alamat sedang tidak tersedia. Pilih titik secara manual pada peta.', 'GEOCODER_PROVIDER_ERROR', null, 503);
         }
         try {
-            $providerResults = json_decode((string) $response, true, 512, JSON_THROW_ON_ERROR);
+            $providerResults = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             AppLogger::error(__CLASS__, __FUNCTION__, $e);
             ApiResponse::error('Penyedia pencarian alamat mengirim respons yang tidak valid.', 'GEOCODER_INVALID_RESPONSE', null, 502);
@@ -324,29 +339,13 @@ final class SpatialController
             ApiResponse::error('Penyedia pencarian alamat mengirim respons yang tidak valid.', 'GEOCODER_INVALID_RESPONSE', null, 502);
         }
 
-        $results = [];
-        foreach (array_slice($providerResults, 0, 5) as $row) {
-            if (!is_array($row)) { continue; }
-            try {
-                $point = SpatialHelper::parseCoordinates($row['lat'] ?? null, $row['lon'] ?? null);
-            } catch (InvalidArgumentException) {
-                continue;
-            }
-            if ($point === null) { continue; }
-            $label = trim((string) ($row['display_name'] ?? ''));
-            if ($label === '') { continue; }
-            $results[] = [
-                'latitude' => $point['latitude'],
-                'longitude' => $point['longitude'],
-                'label' => mb_substr($label, 0, 500),
-                'type' => mb_substr((string) ($row['type'] ?? ''), 0, 80),
-            ];
-        }
+        $results = SpatialHelper::sanitizeGeocodeResults($providerResults);
 
         try {
-            $store = $this->db->prepare("INSERT INTO spatial_geocode_cache (query_hash, results, expires_at) VALUES (:hash, CAST(:results AS jsonb), CURRENT_TIMESTAMP + INTERVAL '30 days') ON CONFLICT (query_hash) DO UPDATE SET results = EXCLUDED.results, updated_at = CURRENT_TIMESTAMP, expires_at = EXCLUDED.expires_at");
+            $store = $this->db->prepare("INSERT INTO spatial_geocode_cache (query_hash, results, expires_at) VALUES (:hash, CAST(:results AS jsonb), clock_timestamp()::timestamp + make_interval(mins => CAST(:ttl AS integer))) ON CONFLICT (query_hash) DO UPDATE SET results = EXCLUDED.results, updated_at = clock_timestamp()::timestamp, expires_at = EXCLUDED.expires_at");
             $store->execute([
                 'hash' => $queryHash,
+                'ttl' => $results ? 43200 : 10,
                 'results' => json_encode($results, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
             ]);
         } catch (Throwable $e) {

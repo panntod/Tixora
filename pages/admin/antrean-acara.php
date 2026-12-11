@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../api/helpers/ViewHelper.php';
+require_once __DIR__ . '/../../api/helpers/EventMetricsHelper.php';
 $db = ViewHelper::getDb();
 
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
@@ -10,7 +11,7 @@ $activePage = 'antrean';
 $status = trim($_GET['status'] ?? 'MENUNGGU_TINJAUAN');
 $search = trim($_GET['search'] ?? '');
 
-$where = [];
+$where = ['e.deleted_at IS NULL'];
 $params = [];
 if (!empty($status) && strtoupper($status) !== 'SEMUA') {
     $where[] = 'e.status_verifikasi = :status';
@@ -32,10 +33,8 @@ $page = min($page, $totalPages);
 $offset = ($page - 1) * $perPage;
 
 $sql = "SELECT e.*, COALESCE(NULLIF(e.nama_penyelenggara, ''), u.nama) AS owner_nama, u.email AS owner_email,
-               COALESCE(tc.total_pendaftar, 0) AS total_pendaftar
+               " . EventMetricsHelper::seatCountSql() . " AS total_pendaftar
         FROM events e JOIN users u ON e.owner_id = u.id
-        LEFT JOIN (SELECT event_id, COUNT(*) AS total_pendaftar FROM tickets
-                   WHERE status_tiket <> 'BATAL' GROUP BY event_id) tc ON tc.event_id = e.id
         {$whereSql}
         ORDER BY e.created_at ASC, e.id ASC LIMIT {$perPage} OFFSET {$offset}";
 $stmt = $db->prepare($sql);
@@ -43,7 +42,7 @@ $stmt->execute($params);
 $events = $stmt->fetchAll();
 
 // Counts
-$rawCounts = $db->query("SELECT status_verifikasi, COUNT(*) as cnt FROM events GROUP BY status_verifikasi")->fetchAll(PDO::FETCH_KEY_PAIR);
+$rawCounts = $db->query("SELECT status_verifikasi, COUNT(*) as cnt FROM events WHERE deleted_at IS NULL GROUP BY status_verifikasi")->fetchAll(PDO::FETCH_KEY_PAIR);
 $totalSemua = array_sum($rawCounts);
 $menungguCount = $rawCounts['MENUNGGU_TINJAUAN'] ?? 0;
 ?>

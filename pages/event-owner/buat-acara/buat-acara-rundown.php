@@ -34,6 +34,8 @@ $lockDraft = static function () use ($db, $eventId, $owner): void {
     $lock = $db->prepare("SELECT id FROM events WHERE id=:id AND owner_id=:owner AND status_verifikasi IN ('DRAF','DITOLAK') AND deleted_at IS NULL FOR UPDATE");
     $lock->execute(['id'=>$eventId, 'owner'=>$owner['id']]);
     if (!$lock->fetchColumn()) { throw new DomainException('Acara tidak lagi dapat disunting.'); }
+    require_once __DIR__.'/../../../api/helpers/AccountLifecycleHelper.php';
+    AccountLifecycleHelper::lockActor($db,(string)$owner['id'],AuthHelper::ROLE_EVENT_OWNER);
 };
 
 $topError = '';
@@ -60,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $db->prepare("DELETE FROM rundowns WHERE id = :id AND event_id = :e")->execute(['id' => $rid, 'e' => $eventId]);
                         EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.delete', 'rundown', $rid, $oldRundown);
                     }
+                    $db->prepare("UPDATE events SET updated_at=clock_timestamp() WHERE id=:id")->execute(['id'=>$eventId]);
                     $db->commit();
                 } catch (Throwable $e) {
                     if ($db->inTransaction()) { $db->rollBack(); }
@@ -82,7 +85,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $upd->execute(['m' => $a['waktu_mulai'], 's' => $a['waktu_selesai'], 'id' => $other['id'], 'e' => $eventId]);
                         EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $a['id'], ['waktu_mulai_baru' => $other['waktu_mulai'], 'waktu_selesai_baru' => $other['waktu_selesai']]);
                         EventAuditHelper::record($db, $eventId, (string) $owner['id'], 'rundown.reorder', 'rundown', (string) $other['id'], ['waktu_mulai_baru' => $a['waktu_mulai'], 'waktu_selesai_baru' => $a['waktu_selesai']]);
-                        $db->commit();
+                        $db->prepare("UPDATE events SET updated_at=clock_timestamp() WHERE id=:id")->execute(['id'=>$eventId]);
+                    $db->commit();
                     } catch (Throwable $e) {
                         if ($db->inTransaction()) {
                             $db->rollBack();
@@ -91,7 +95,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             }
-            $db->prepare("UPDATE events SET updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute(['id' => $eventId]);
         }
         EventHelper::redirect($self);
     } elseif ($aksi === 'simpan') {

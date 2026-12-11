@@ -78,7 +78,7 @@ final class AdminNotificationHelper
                 WHERE status = 'MENUNGGU_TINJAUAN'
                 GROUP BY event_id
             ) s ON s.event_id = e.id
-            WHERE e.status_verifikasi = 'MENUNGGU_TINJAUAN'
+            WHERE e.deleted_at IS NULL AND e.status_verifikasi = 'MENUNGGU_TINJAUAN'
         ")->fetch(PDO::FETCH_ASSOC);
 
         $jml = (int) ($row['jml'] ?? 0);
@@ -99,7 +99,7 @@ final class AdminNotificationHelper
         // 1b. Pengajuan akun penyelenggara yang menunggu persetujuan.
         $akun = $db->query("
             SELECT COUNT(*) AS jml, MIN(diajukan_pada) AS terlama, MAX(diajukan_pada) AS terbaru
-            FROM users WHERE status_pengajuan = 'MENUNGGU' AND diajukan_pada IS NOT NULL
+            FROM users WHERE deleted_at IS NULL AND status_pengajuan = 'MENUNGGU' AND diajukan_pada IS NOT NULL
         ")->fetch(PDO::FETCH_ASSOC);
         $jmlAkun = (int) ($akun['jml'] ?? 0);
         if ($jmlAkun > 0) {
@@ -118,7 +118,7 @@ final class AdminNotificationHelper
             $stmtAkun = $db->query("
                 SELECT id, nama, email AS asal, diajukan_pada
                 FROM users
-                WHERE status_pengajuan = 'MENUNGGU' AND diajukan_pada IS NOT NULL
+                WHERE deleted_at IS NULL AND status_pengajuan = 'MENUNGGU' AND diajukan_pada IS NOT NULL
                 ORDER BY diajukan_pada DESC
                 LIMIT 10
             ");

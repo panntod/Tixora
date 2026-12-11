@@ -8,7 +8,7 @@ require_once __DIR__ . '/_helpers.php';
 $db = ViewHelper::getDb();
 $admin = ViewHelper::requireLogin(AuthHelper::ROLE_ADMIN);
 $activePage = 'spatial';
-$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
+$menungguCount = (int) $db->query("SELECT COUNT(*) FROM events WHERE deleted_at IS NULL AND status_verifikasi = 'MENUNGGU_TINJAUAN'")->fetchColumn();
 
 $hasLocation = SpatialHelper::hasLocationColumn($db);
 $summary = !$hasLocation ? [] : ($db->query(<<<'SQL'

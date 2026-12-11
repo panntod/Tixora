@@ -43,10 +43,9 @@ final class SpatialHelper
      */
     public static function hasLocationColumn(PDO $db): bool
     {
-        static $cache = null;
-        if ($cache !== null) {
-            return $cache;
-        }
+        static $byConnection = null;
+        $byConnection ??= new WeakMap();
+        if (isset($byConnection[$db])) return $byConnection[$db];
         try {
             $stmt = $db->query("SELECT 1 FROM information_schema.columns
                                 WHERE table_schema = current_schema() AND table_name = 'events' AND column_name = 'location'");
@@ -57,7 +56,7 @@ final class SpatialHelper
         if (!$cache) {
             error_log('[TIXORA] Kolom events.location belum ada. Jalankan: php bin/migrate.php (butuh ekstensi PostGIS).');
         }
-        return $cache;
+        return $byConnection[$db] = $cache;
     }
 
     /** Ekspresi SQL titik lokasi dari parameter :has_location, :longitude, :latitude. */
@@ -68,7 +67,8 @@ final class SpatialHelper
 
     public static function tileUrl(): string
     {
-        $configured = trim((string) (getenv('TIXORA_MAP_TILE_URL') ?: ''));
+        require_once __DIR__ . '/ConfigHelper.php';
+        $configured = trim(ConfigHelper::raw('TIXORA_MAP_TILE_URL') ?? '');
         if ($configured === '') {
             return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
         }
@@ -77,12 +77,12 @@ final class SpatialHelper
         }
         $scheme = strtolower((string) parse_url($configured, PHP_URL_SCHEME));
         $host = (string) parse_url($configured, PHP_URL_HOST);
-        if ($host === '' || !in_array($scheme, ['https', 'http'], true)) {
+        if ($host === '' || !in_array($scheme, ['https', 'http'], true) || preg_match('/[\x00-\x20\x7f]/', $configured) || parse_url($configured, PHP_URL_USER) !== null || parse_url($configured, PHP_URL_PASS) !== null) {
             return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
         }
         require_once __DIR__ . '/ConfigHelper.php';
         $appEnv = ConfigHelper::environment();
-        if (in_array($appEnv, ['production', 'staging'], true) && $scheme !== 'https') {
+        if ((in_array($appEnv, ['production', 'staging'], true) || ConfigHelper::httpsRequest()) && $scheme !== 'https') {
             return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
         }
         return $configured;
@@ -90,9 +90,28 @@ final class SpatialHelper
 
     public static function tileAttribution(): string
     {
-        $attribution = trim((string) (getenv('TIXORA_MAP_ATTRIBUTION') ?: ''));
+        require_once __DIR__ . '/ConfigHelper.php';
+        $attribution = trim(ConfigHelper::raw('TIXORA_MAP_ATTRIBUTION') ?? '');
         // Attribution is intentionally plain text; user-provided HTML is never interpreted.
         return $attribution !== '' ? $attribution : '© OpenStreetMap contributors';
+    }
+
+    /** Validate both provider and persisted cache payloads before returning them. */
+    public static function sanitizeGeocodeResults(array $rows): array
+    {
+        $results=[];
+        foreach (array_slice($rows,0,5) as $row) {
+            if (!is_array($row)) continue;
+            try { $point=self::parseCoordinates($row['latitude']??$row['lat']??null,$row['longitude']??$row['lon']??null); }
+            catch (InvalidArgumentException) { continue; }
+            $label=$row['label']??$row['display_name']??null; $type=$row['type']??'';
+            if (!$point || !is_string($label) || !is_string($type) || trim($label)==='' || !preg_match('//u',$label) || !preg_match('//u',$type)) continue;
+            $cut=static fn(string $v,int $n):string=>function_exists('mb_substr')?mb_substr($v,0,$n,'UTF-8'):substr($v,0,$n);
+            $label=$cut(trim($label),500); $type=$cut($type,80);
+            if (!preg_match('//u',$label) || !preg_match('//u',$type)) continue;
+            $results[]=$point+['label'=>$label,'type'=>$type];
+        }
+        return $results;
     }
 
     /** @param array<int,array<string,mixed>> $rows

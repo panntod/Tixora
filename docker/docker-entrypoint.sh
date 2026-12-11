@@ -15,8 +15,13 @@ fi
 php /var/www/html/bin/check-config.php --database
 
 # Folder upload harus ada dan dapat ditulis web server.
-mkdir -p /var/www/html/api/public/uploads
-chown -R www-data:www-data /var/www/html/api/public/uploads || true
+mkdir -p /var/www/html/api/public/uploads /var/www/html/assets/uploads
+chown www-data:www-data /var/www/html/api/public/uploads /var/www/html/assets/uploads
+chmod 0755 /var/www/html/api/public/uploads /var/www/html/assets/uploads
+if ! runuser -u www-data -- test -w /var/www/html/assets/uploads; then
+    echo '[TIXORA] ERROR: direktori assets/uploads tidak dapat ditulis.' >&2
+    exit 1
+fi
 
 echo "[TIXORA] Menjalankan web server pada port ${PORT}..."
 

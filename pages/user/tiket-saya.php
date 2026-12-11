@@ -27,6 +27,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'cance
             $eventLock->execute($params);
             $ev = $eventLock->fetch();
             if (!$ev) { throw new DomainException('Tiket tidak ditemukan.'); }
+            require_once __DIR__.'/../../api/helpers/AccountLifecycleHelper.php';
+            AccountLifecycleHelper::lockActor($db,(string)$currentUser['id'],AuthHelper::ROLE_USER);
             $clock=$db->prepare('SELECT CASE WHEN tanggal_mulai>clock_timestamp()::timestamp THEN 1 ELSE 0 END FROM events WHERE id=:id');
             $clock->execute(['id'=>$ev['id']]);
             if ((int)$clock->fetchColumn() !== 1) { throw new DomainException('Tiket ini tidak dapat dibatalkan.'); }

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/AuthHelper.php';
+require_once __DIR__ . '/AccountLifecycleHelper.php';
 require_once __DIR__ . '/../domain/statuses/EventStatus.php';
 
 /**
@@ -77,6 +78,11 @@ final class EventWorkflowHelper
                 throw new EventWorkflowException('FORBIDDEN', 'Aktor tidak memiliki hak mengubah status acara.', 403);
             }
 
+            if ($actorRole!=='SYSTEM') {
+                try {
+                    AccountLifecycleHelper::lockRole($db,$actorId,$actorRole,false,PHP_SAPI==='cli'?null:(string)($_SESSION['auth_fingerprint']??''));
+                } catch(DomainException $e) { throw new EventWorkflowException('FORBIDDEN',$e->getMessage(),403); }
+            }
             $previous = (string) $event['status_verifikasi'];
             if (!self::canTransition($previous, $targetStatus, $actorRole)) {
                 throw new EventWorkflowException(
@@ -200,6 +206,8 @@ final class EventWorkflowHelper
                 throw new EventWorkflowException('NOT_FOUND', 'Acara tidak ditemukan atau akses ditolak.', 404);
             }
 
+            try { AccountLifecycleHelper::lockRole($db,$ownerId,AuthHelper::ROLE_EVENT_OWNER,false,PHP_SAPI==='cli'?null:(string)($_SESSION['auth_fingerprint']??'')); }
+            catch(DomainException $e) { throw new EventWorkflowException('FORBIDDEN',$e->getMessage(),403); }
             $current = (string) $event['status_verifikasi'];
             if (!in_array($current, ['DISETUJUI', 'TERBIT'], true)) {
                 throw new EventWorkflowException(
