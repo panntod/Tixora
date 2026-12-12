@@ -32,8 +32,9 @@ set_exception_handler(static function (Throwable $e) use ($requestId): void {
 $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
 $allowedOrigin='';
 try {
-    $parts=parse_url(ConfigHelper::publicUrl());
-    $allowedOrigin=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
+    $allowedList=ConfigHelper::allowedOrigins();
+    // Origin yang cocok dengan daftar diizinkan; selain itu dibandingkan dengan origin kanonis sehingga ditolak.
+    $allowedOrigin=in_array($origin,$allowedList,true) ? $origin : $allowedList[0];
 } catch(Throwable $e) { /* no cross-origin permission */ }
 if ($origin!=='' && $allowedOrigin!=='' && hash_equals($allowedOrigin,$origin)) {
     header('Access-Control-Allow-Origin: '.$allowedOrigin);

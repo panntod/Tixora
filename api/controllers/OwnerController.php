@@ -622,7 +622,7 @@ class OwnerController
         $posisiJabatan = trim($input['posisi_jabatan'] ?? $input['posisiJabatan'] ?? $input['peran'] ?? '');
         $divisi = trim($input['divisi'] ?? 'Inti');
         $kontak = trim($input['kontak'] ?? $input['noWhatsApp'] ?? '');
-        $surel = trim($input['surel'] ?? '');
+        $surel = trim($input['email'] ?? $input['surel'] ?? '');
 
         if (!EventOperationsHelper::validText($namaPanitia, 255)
             || !EventOperationsHelper::validText($posisiJabatan, 100)
@@ -647,7 +647,7 @@ class OwnerController
             AccountLifecycleHelper::lockOwnedEvent($this->db,$eventId,$this->ownerId);
             $accessToken = bin2hex(random_bytes(16));
             $stmt = $this->db->prepare("
-                INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, surel, access_token)
+                INSERT INTO committees (event_id, nama_panitia, posisi_jabatan, divisi, kontak, email, access_token)
                 VALUES (:event_id, :nama_panitia, :posisi_jabatan, :divisi, :kontak, :surel, :access_token)
                 RETURNING id
             ");
@@ -700,7 +700,7 @@ class OwnerController
         $posisi = trim($input['posisi_jabatan'] ?? $input['peran'] ?? '');
         $divisi = trim($input['divisi'] ?? 'Inti');
         $kontak = trim($input['kontak'] ?? '');
-        $surel = trim($input['surel'] ?? '');
+        $surel = trim($input['email'] ?? $input['surel'] ?? '');
 
         if (!EventOperationsHelper::validText($nama, 255)
             || !EventOperationsHelper::validText($posisi, 100)
@@ -726,7 +726,7 @@ class OwnerController
             $this->db->prepare("
                 UPDATE committees
                 SET nama_panitia = :nama, posisi_jabatan = :posisi, divisi = :divisi,
-                    kontak = :kontak, surel = :surel, updated_at = CURRENT_TIMESTAMP
+                    kontak = :kontak, email = :surel, updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id AND event_id = :event_id
             ")->execute([
                 'nama' => $nama, 'posisi' => $posisi, 'divisi' => $divisi !== '' ? $divisi : 'Inti',

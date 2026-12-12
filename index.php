@@ -39,6 +39,30 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 */
 
+// Prasyarat runtime: dicek sebelum kode lain dimuat supaya masalah lingkungan lokal (versi PHP lama,
+// ekstensi belum aktif) tampil jelas, bukan HTTP 500 kosong. Sintaks di blok ini sengaja kompatibel PHP lama.
+$tixoraProblems = [];
+if (PHP_VERSION_ID < 80200) {
+    $tixoraProblems[] = 'PHP yang dipakai Apache adalah ' . PHP_VERSION . '. TIXORA membutuhkan PHP 8.2 atau lebih baru (Laragon: Menu > PHP > pilih versi 8.2+, lalu restart Apache).';
+}
+foreach (['pdo_pgsql', 'mbstring', 'openssl', 'fileinfo', 'ctype'] as $tixoraExt) {
+    if (!extension_loaded($tixoraExt)) {
+        $tixoraProblems[] = 'Ekstensi PHP "' . $tixoraExt . '" belum aktif (Laragon: Menu > PHP > Extensions, centang lalu restart Apache).';
+    }
+}
+if ($tixoraProblems) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<div style="font:15px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:24px;border:2px solid #b91c1c;border-radius:12px">'
+        . '<h2 style="margin-top:0;color:#b91c1c">TIXORA belum bisa berjalan di server ini</h2><ul>';
+    foreach ($tixoraProblems as $tixoraProblem) {
+        echo '<li>' . htmlspecialchars($tixoraProblem, ENT_QUOTES, 'UTF-8') . '</li>';
+    }
+    echo '</ul><p style="color:#555">php.ini yang dipakai: ' . htmlspecialchars((string) php_ini_loaded_file(), ENT_QUOTES, 'UTF-8') . '</p></div>';
+    exit;
+}
+unset($tixoraProblems, $tixoraExt, $tixoraProblem);
+
 require_once __DIR__ . '/api/helpers/ConfigHelper.php';
 ConfigHelper::bootWeb();
 

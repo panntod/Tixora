@@ -104,5 +104,44 @@ final class ConfigHelper
         ini_set('zend.exception_ignore_args','1');
         try { self::boot(); }
         catch(Throwable $e) { error_log('[TIXORA][config] '.$e->getMessage()); http_response_code(500); if ($api) { header('Content-Type: application/json; charset=UTF-8'); exit(json_encode(['success'=>false,'message'=>'Konfigurasi aplikasi belum siap.'])); } exit('Konfigurasi aplikasi belum siap.'); }
+        if (!$api) self::registerDevErrorPage();
+    }
+    /**
+     * Origin yang boleh memakai API dengan cookie sesi. Selalu origin dari TIXORA_PUBLIC_URL; khusus
+     * development lokal, localhost dan 127.0.0.1 (skema/port sama) dianggap setara agar tidak salah tolak.
+     * @return string[]
+     */
+    public static function allowedOrigins(): array
+    {
+        $parts=parse_url(self::publicUrl());
+        $port=isset($parts['port']) ? ':'.$parts['port'] : '';
+        $origins=[$parts['scheme'].'://'.$parts['host'].$port];
+        if (self::environment()==='development' && in_array($parts['host'],['localhost','127.0.0.1'],true)) {
+            foreach (['localhost','127.0.0.1'] as $host) $origins[]=$parts['scheme'].'://'.$host.$port;
+        }
+        return array_values(array_unique($origins));
+    }
+    /** Hanya APP_ENV=development: tampilkan penyebab error 500 di browser (di production tetap disembunyikan). */
+    private static function registerDevErrorPage(): void
+    {
+        try { if (self::environment()!=='development') return; } catch(Throwable $e) { return; }
+        $render=static function (string $title, string $detail): void {
+            if (!headers_sent()) { http_response_code(500); header('Content-Type: text/html; charset=UTF-8'); }
+            echo '<div style="font:14px/1.5 system-ui,sans-serif;max-width:960px;margin:24px auto;padding:20px;border:2px solid #b91c1c;border-radius:12px;background:#fff;color:#111">'
+                .'<h2 style="margin:0 0 8px;color:#b91c1c">TIXORA error (mode development)</h2>'
+                .'<p style="margin:0 0 12px"><b>'.htmlspecialchars($title,ENT_QUOTES,'UTF-8').'</b></p>'
+                .'<pre style="white-space:pre-wrap;word-break:break-word;background:#f3f4f6;padding:12px;border-radius:8px;margin:0">'.htmlspecialchars($detail,ENT_QUOTES,'UTF-8').'</pre>'
+                .'<p style="margin:12px 0 0;color:#555">Kirim teks di atas jika butuh bantuan. Halaman ini hanya muncul saat APP_ENV=development.</p></div>';
+        };
+        set_exception_handler(static function (Throwable $e) use ($render): void {
+            error_log('[TIXORA][dev] '.get_class($e).': '.$e->getMessage().' @ '.$e->getFile().':'.$e->getLine());
+            $render(get_class($e).': '.$e->getMessage(), $e->getFile().':'.$e->getLine()."\n\n".$e->getTraceAsString());
+        });
+        register_shutdown_function(static function () use ($render): void {
+            $err=error_get_last();
+            if ($err && in_array($err['type'],[E_ERROR,E_PARSE,E_CORE_ERROR,E_COMPILE_ERROR,E_USER_ERROR],true)) {
+                $render('PHP fatal error: '.$err['message'], $err['file'].':'.$err['line']);
+            }
+        });
     }
 }

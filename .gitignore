@@ -2,6 +2,7 @@
 api/config/database.local.php
 api/config/qr_secret.key
 .env
+.env.bak
 
 # Uploads
 api/public/uploads/*

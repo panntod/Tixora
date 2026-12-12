@@ -185,7 +185,7 @@ $sisaDetik = max(0, (int)$order['sisa_detik']);
                                     <li>Tiket QR aktif otomatis setelah pembayaran diterima.</li>
                                 </ol>
                                 <?php if (PaymentHelper::isSandbox()): ?>
-                                    <p class="help" style="margin-top:10px"><b>Mode simulasi:</b> tidak perlu transfer. Klik <b>Simulasikan pembayaran berhasil</b> di bawah untuk mengaktifkan tiket.</p>
+                                    <p class="help" style="margin-top:10px"><b>Mode simulasi:</b> tidak perlu transfer. Klik <b>Cek status</b> di bawah untuk mengaktifkan tiket.</p>
                                 <?php endif; ?>
                             </div>
 
@@ -195,7 +195,7 @@ $sisaDetik = max(0, (int)$order['sisa_detik']);
                                         <?= ViewHelper::csrfField() ?>
                                         <input type="hidden" name="action" value="simulasi_bayar">
                                         <input type="hidden" name="order" value="<?= htmlspecialchars($orderId) ?>">
-                                        <button type="submit" class="button button-large primary-button" style="cursor:pointer">Simulasikan pembayaran berhasil</button>
+                                        <button type="submit" class="button button-large primary-button" style="cursor:pointer">Cek status</button>
                                     </form>
                                 <?php endif; ?>
                                 <a href="<?= htmlspecialchars($self) ?>&ganti=1" class="button button-large secondary-button" style="text-decoration:none">Ganti metode</a>
