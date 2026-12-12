@@ -3162,3 +3162,89 @@ select.input {
     overflow-wrap: anywhere;
   }
 }
+
+/* Baris peserta yang dibatalkan diredam, badge status tetap jelas */
+.tbl-peserta .tbl-row.is-cancelled .tbl-cell:not(:nth-child(5)) {
+  opacity: 0.55;
+}
+
+/* ===== Halaman Panitia ===== */
+.tbl-panitia {
+  --cols: minmax(0, 1.5fr) 96px minmax(0, 1.4fr) 146px;
+}
+.tbl-panitia .tbl-row {
+  padding: 14px 0;
+}
+.pn-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pn-person-text {
+  min-width: 0;
+}
+.pn-name {
+  display: block;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pn-person-text .cell-sub,
+.pn-mail,
+.pn-wa {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pn-person-text .cell-sub,
+.pn-mail {
+  font-size: 13px;
+  line-height: 19px;
+  color: #5f6483;
+}
+.pn-wa {
+  font-weight: 600;
+  color: #0e1128;
+}
+.pn-empty {
+  color: #8a8fa8;
+  font-size: 13px;
+}
+.pn-avatar {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.pn-av-0 { background: #ede9fe; color: #4c1d95; }
+.pn-av-1 { background: #dbeafe; color: #1e3a8a; }
+.pn-av-2 { background: #d1fae5; color: #065f46; }
+.pn-av-3 { background: #fef3c7; color: #92400e; }
+.pn-av-4 { background: #fce7f3; color: #9d174d; }
+.pn-form-card .req {
+  color: #b91c1c;
+}
+.pn-form-card .opt {
+  font-weight: 500;
+  color: #5f6483;
+  font-size: 13px;
+}
+@media (max-width: 560px) {
+  .tbl-panitia .tbl-right {
+    justify-content: flex-start;
+  }
+  .pn-name,
+  .pn-person-text .cell-sub,
+  .pn-mail,
+  .pn-wa {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

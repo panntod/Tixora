@@ -20,75 +20,98 @@ if (($_GET['dari'] ?? '') === 'rundown' && in_array($event['status_verifikasi'],
     $backUrl = EventHelper::stepUrl(3, (string) $id);
 }
 
+$inisial = static function (string $nama): string {
+    $kata = preg_split('/\s+/u', trim($nama), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $hasil = '';
+    foreach (array_slice($kata, 0, 2) as $k) {
+        $hasil .= mb_strtoupper(mb_substr($k, 0, 1));
+    }
+    return $hasil !== '' ? $hasil : '?';
+};
+
 $subtitle = '<span class="slate" style="font-size:16px">' . count($members) . ' anggota</span>';
 EO::open($db, $owner, $event, 'panitia', $subtitle, '', 'Kepanitiaan', 'Panitia');
 ?>
 <div class="cols">
-    <div class="tbl-card" style="flex:1;min-width:0;padding:8px 16px 16px">
+    <div class="tbl-card tbl-grid tbl-panitia" style="flex:1;min-width:0;padding:8px 16px 16px">
         <div class="alert alert-error" id="e-list" style="display:none;margin:8px 0"></div>
         <div class="tbl-head">
-            <div class="tbl-cell" style="flex:1.4">NAMA</div>
-            <div class="tbl-cell" style="flex:1.6">PERAN</div>
-            <div class="tbl-cell" style="flex:1">DIVISI</div>
-            <div class="tbl-cell" style="flex:1.6">KONTAK</div>
-            <div class="tbl-cell" style="flex:none;width:112px"></div>
+            <div class="tbl-cell">ANGGOTA</div>
+            <div class="tbl-cell">DIVISI</div>
+            <div class="tbl-cell">KONTAK</div>
+            <div class="tbl-cell tbl-right">AKSI</div>
         </div>
-        <?php foreach ($members as $m): ?>
+        <?php foreach ($members as $m): $div = trim((string) ($m['divisi'] ?? '')); ?>
             <div class="tbl-row">
-                <div class="tbl-cell" style="flex:1.4"><b><?= EO::e($m['nama_panitia']) ?></b></div>
-                <div class="tbl-cell" style="flex:1.6"><?= EO::e($m['posisi_jabatan']) ?></div>
-                <div class="tbl-cell" style="flex:1"><?= EO::e($m['divisi'] ?: '-') ?></div>
-                <div class="tbl-cell" style="flex:1.6;min-width:0;overflow-wrap:anywhere">
-                    <?= EO::e($m['kontak'] ?: '-') ?>
-                    <?php if (!empty($m['email'])): ?>
-                        <div class="cell-sub"><?= EO::e($m['email']) ?></div><?php endif; ?>
+                <div class="tbl-cell pn-person">
+                    <span class="pn-avatar pn-av-<?= crc32((string) $m['nama_panitia']) % 5 ?>" aria-hidden="true"><?= EO::e($inisial((string) $m['nama_panitia'])) ?></span>
+                    <div class="pn-person-text">
+                        <b class="pn-name" title="<?= EO::e($m['nama_panitia']) ?>"><?= EO::e($m['nama_panitia']) ?></b>
+                        <div class="cell-sub" title="<?= EO::e($m['posisi_jabatan']) ?>"><?= EO::e($m['posisi_jabatan']) ?></div>
+                    </div>
                 </div>
-                <div class="tbl-cell" style="flex:none;width:112px;display:flex;gap:4px;justify-content:flex-end">
-                    <button type="button" class="button ghost-button small-button js-edit" style="cursor:pointer"
+                <div class="tbl-cell">
+                    <?php if ($div !== ''): ?>
+                        <span class="badge <?= strcasecmp($div, 'Inti') === 0 ? 'badge-purple' : 'badge-neutral' ?>"><?= EO::e($div) ?></span>
+                    <?php else: ?><span class="pn-empty">-</span><?php endif; ?>
+                </div>
+                <div class="tbl-cell pn-contact">
+                    <?php if (!empty($m['kontak'])): ?>
+                        <div class="pn-wa" title="<?= EO::e($m['kontak']) ?>"><?= EO::e($m['kontak']) ?></div>
+                    <?php else: ?>
+                        <div class="pn-empty">Belum ada nomor</div>
+                    <?php endif; ?>
+                    <?php if (!empty($m['email'])): ?>
+                        <div class="cell-sub pn-mail" title="<?= EO::e($m['email']) ?>"><?= EO::e($m['email']) ?></div>
+                    <?php endif; ?>
+                </div>
+                <div class="tbl-cell tbl-right">
+                    <button type="button" class="button secondary-button small-button js-edit" style="cursor:pointer"
                         data-id="<?= EO::e($m['id']) ?>" data-nama="<?= EO::e($m['nama_panitia']) ?>"
                         data-peran="<?= EO::e($m['posisi_jabatan']) ?>" data-divisi="<?= EO::e($m['divisi']) ?>"
                         data-wa="<?= EO::e($m['kontak']) ?>" data-email="<?= EO::e($m['email']) ?>">Edit</button>
-                    <button type="button" class="button ghost-button small-button js-hapus"
-                        style="cursor:pointer;color:#B91C1C" data-id="<?= EO::e($m['id']) ?>"
+                    <button type="button" class="button danger-outline-button small-button js-hapus"
+                        style="cursor:pointer" data-id="<?= EO::e($m['id']) ?>"
                         data-nama="<?= EO::e($m['nama_panitia']) ?>">Hapus</button>
                 </div>
             </div>
         <?php endforeach; ?>
         <?php if (!$members): ?>
-            <div class="empty-note">Belum ada anggota panitia.</div><?php endif; ?>
+            <div class="empty-note">Belum ada anggota panitia. Tambahkan anggota lewat formulir di samping.</div><?php endif; ?>
     </div>
 
-    <div class="card" style="width:424px;flex:none;box-sizing:border-box">
-        <h2 class="card-title" id="form-title">Tambah anggota</h2>
+    <div class="card pn-form-card" style="width:424px;flex:none;box-sizing:border-box">
+        <h2 class="card-title" id="form-title" style="margin-bottom:4px">Tambah anggota</h2>
+        <p class="help" style="margin:0 0 18px">Anggota yang ditambahkan bisa dipilih sebagai PIC pada rundown acara.</p>
         <?php if ($backUrl): ?>
             <p class="help" style="margin:-8px 0 16px">Setelah disimpan, Anda otomatis kembali ke langkah Rundown. <a
                     href="<?= EO::e($backUrl) ?>" style="color:#4b34db">Kembali tanpa menambah</a></p>
         <?php endif; ?>
         <form id="form-panitia" class="stack gap-16" novalidate>
             <div>
-                <label class="field-label" for="f-nama">Nama lengkap</label>
+                <label class="field-label" for="f-nama">Nama lengkap <span class="req">*</span></label>
                 <input class="input" id="f-nama" type="text" maxlength="255" style="width:100%">
                 <div class="help help-error" id="e-nama" style="display:none"></div>
             </div>
             <div>
-                <label class="field-label" for="f-peran">Peran</label>
+                <label class="field-label" for="f-peran">Peran <span class="req">*</span></label>
                 <input class="input" id="f-peran" type="text" maxlength="100"
                     placeholder="Contoh: Koordinator Dokumentasi" style="width:100%">
                 <div class="help help-error" id="e-peran" style="display:none"></div>
             </div>
             <div>
                 <label class="field-label" for="f-divisi">Divisi</label>
-                <input class="input" id="f-divisi" type="text" maxlength="100" placeholder="Contoh: Humas"
+                <input class="input" id="f-divisi" type="text" maxlength="100" placeholder="Contoh: Humas (kosong = Inti)"
                     style="width:100%">
             </div>
             <div>
-                <label class="field-label" for="f-wa">Nomor WhatsApp</label>
+                <label class="field-label" for="f-wa">Nomor WhatsApp <span class="opt">(opsional)</span></label>
                 <input class="input" id="f-wa" type="tel" maxlength="20" placeholder="0812-3456-7890"
                     style="width:100%">
                 <div class="help help-error" id="e-wa" style="display:none"></div>
             </div>
             <div>
-                <label class="field-label" for="f-email">Email</label>
+                <label class="field-label" for="f-email">Email <span class="opt">(opsional)</span></label>
                 <input class="input" id="f-email" type="email" maxlength="255" style="width:100%">
                 <div class="help help-error" id="e-email" style="display:none"></div>
             </div>

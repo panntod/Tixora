@@ -118,7 +118,7 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
                                 <div class="tbl-cell">BAYAR</div>
                             </div>
                             <?php foreach ($rows as $r): ?>
-                                <a href="<?= EO::e($link(['tiket' => $r['id'], 'hal' => $page > 1 ? (string) $page : ''])) ?>" class="tbl-row<?= $selected && $selected['id'] === $r['id'] ? ' is-selected' : '' ?>" style="text-decoration:none;color:inherit">
+                                <a href="<?= EO::e($link(['tiket' => $r['id'], 'hal' => $page > 1 ? (string) $page : ''])) ?>" class="tbl-row<?= $selected && $selected['id'] === $r['id'] ? ' is-selected' : '' ?><?= $r['status_tiket'] === 'BATAL' ? ' is-cancelled' : '' ?>" style="text-decoration:none;color:inherit">
                                     <div class="tbl-cell"><span class="p-name" title="<?= EO::e($r['nama']) ?>"><?= EO::e($r['nama']) ?></span><div class="cell-sub" title="<?= EO::e($r['email']) ?>"><?= EO::e($r['email']) ?></div></div>
                                     <div class="tbl-cell"><?= EO::e($r['jenis_tiket']) ?></div>
                                     <div class="tbl-cell p-code" title="<?= EO::e($r['kode_tiket']) ?>"><span class="p-code-text"><?= EO::e($r['kode_tiket']) ?></span></div>
