@@ -3248,3 +3248,20 @@ select.input {
     overflow-wrap: anywhere;
   }
 }
+
+/* Dasbor: tabel "Acara Anda" */
+.tbl-dash {
+  --cols: minmax(0, 1fr) 172px 168px;
+}
+.tbl-dash .tbl-cell.col-acara,
+.tbl-dash .tbl-cell.col-status,
+.tbl-dash .tbl-cell.col-pendaftar {
+  width: auto;
+}
+.tbl-dash .col-acara .cell-sub {
+  font-size: 13px;
+  color: #5f6483;
+}
+.tbl-dash .col-pendaftar .cell-sub {
+  white-space: nowrap;
+}
