@@ -115,7 +115,10 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 9px;
+  white-space: nowrap;
+  flex: none;
+  width: fit-content;
+  padding: 5px 10px;
   border-radius: 99px;
   font-size: 12px;
   line-height: 12px;
@@ -123,6 +126,7 @@ body {
 }
 
 .badge-dot {
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 3px;
@@ -161,6 +165,7 @@ body {
 .badge-neutral {
   background: #f1f1f7;
   color: #4b5170;
+  box-shadow: inset 0 0 0 1px #d9dbe8;
 }
 
 .poster {
@@ -2878,4 +2883,282 @@ select.input {
 }
 .eo-footer a:hover {
   color: #4b34db;
+}
+
+/* ===== Tabel berbasis grid: kolom lurus antarbaris ===== */
+.tbl-grid .tbl-head,
+.tbl-grid .tbl-row {
+  display: grid;
+  grid-template-columns: var(--cols);
+  align-items: center;
+}
+.tbl-grid .tbl-cell {
+  flex: none !important;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 10px;
+}
+.tbl-grid .tbl-row {
+  padding: 16px 0;
+}
+.tbl-grid .tbl-row:last-child {
+  border-bottom: 0;
+}
+.tbl-grid .tbl-right {
+  flex-wrap: nowrap;
+  gap: 8px;
+  white-space: nowrap;
+}
+.tbl-grid .tbl-right .button {
+  white-space: nowrap;
+}
+
+/* Daftar acara */
+.tbl-events {
+  --cols: minmax(220px, 1fr) 118px 150px 138px 214px;
+}
+.tbl-events .ev-title {
+  display: block;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+  color: #0e1128;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-events .ev-title:hover {
+  color: #3c29b8;
+}
+.tbl-events .cell-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 19px;
+  color: #5f6483;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-events .ev-date {
+  color: #2a2f4d;
+  white-space: nowrap;
+}
+.ev-quota {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.ev-quota b {
+  font-size: 15px;
+}
+.ev-quota span {
+  color: #5f6483;
+  font-size: 13px;
+}
+.ev-quota-bar {
+  margin-top: 6px;
+  max-width: 96px;
+}
+
+/* Daftar peserta */
+.tbl-peserta {
+  --cols: minmax(0, 1fr) 96px 132px 70px 128px 88px;
+}
+.tbl-peserta .tbl-cell {
+  padding: 0 8px;
+}
+.tbl-peserta .p-name {
+  display: block;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-peserta .cell-sub {
+  font-size: 13px;
+  line-height: 19px;
+  color: #5f6483;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-peserta .p-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  letter-spacing: -0.1px;
+  color: #2a2f4d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tbl-peserta .p-pay {
+  font-size: 12px;
+  color: #5f6483;
+  white-space: nowrap;
+}
+.tbl-peserta .tbl-row.is-selected {
+  background: #f6f5ff;
+  box-shadow: inset 3px 0 0 #4f35e0;
+}
+
+/* Panel detail peserta */
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.detail-head .card-title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detail-list {
+  margin: 0 0 20px;
+}
+.detail-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #f1f1f7;
+}
+.detail-row dt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: #5f6483;
+}
+.detail-row dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 600;
+  color: #0e1128;
+  overflow-wrap: anywhere;
+}
+.detail-row dd.is-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.detail-row dd.is-muted {
+  font-weight: 500;
+  color: #5f6483;
+}
+
+@media (max-width: 560px) {
+  .tbl-grid .tbl-head {
+    display: none;
+  }
+  .tbl-grid .tbl-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 0;
+    min-width: 0;
+    padding: 14px 4px;
+  }
+  .tbl-grid .tbl-cell {
+    flex: 1 1 100% !important;
+    padding: 0 4px;
+  }
+  .tbl-grid .tbl-right {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .tbl-events .ev-title,
+  .tbl-events .cell-sub {
+    white-space: normal;
+  }
+  .detail-row {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 561px) {
+  .tbl-events .tbl-head,
+  .tbl-events .tbl-row {
+    min-width: 840px;
+  }
+}
+
+/* Judul kolom & isi sel tidak boleh saling menimpa */
+.tbl-grid .tbl-head .tbl-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+}
+.tbl-peserta .tbl-row .tbl-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .tbl-peserta .tbl-row {
+    min-width: 0;
+  }
+  .tbl-peserta .tbl-row .tbl-cell {
+    white-space: normal;
+  }
+}
+
+/* Kolom No. tiket: carousel kecil (kode bergeser saat disorot) */
+.tbl-peserta .tbl-row {
+  width: 100%;
+  box-sizing: border-box;
+}
+.tbl-peserta .tbl-cell.p-code {
+  container-type: inline-size;
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+}
+.tbl-peserta .p-code-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+.tbl-peserta .tbl-row:hover .tbl-cell.p-code,
+.tbl-peserta .tbl-row:focus-visible .tbl-cell.p-code {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.tbl-peserta .tbl-row:hover .p-code-text,
+.tbl-peserta .tbl-row:focus-visible .p-code-text {
+  animation: ticket-slide 3.4s ease-in-out infinite alternate;
+}
+@keyframes ticket-slide {
+  0%, 18% { transform: translateX(0); }
+  82%, 100% { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+/* Layar sentuh / gerak dikurangi: geser manual dengan jari */
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .tbl-peserta .tbl-cell.p-code {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+    scrollbar-width: none;
+  }
+  .tbl-peserta .tbl-cell.p-code::-webkit-scrollbar {
+    display: none;
+  }
+  .tbl-peserta .tbl-row:hover .p-code-text {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .tbl-peserta .tbl-cell.p-code {
+    container-type: normal;
+    -webkit-mask-image: none;
+    mask-image: none;
+    white-space: normal;
+  }
+  .tbl-peserta .p-code-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

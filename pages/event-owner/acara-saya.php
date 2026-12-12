@@ -126,25 +126,33 @@ $totalSemua = array_sum($rawCounts);
                     </a>
                 </div>
 
-                <div class="tbl-card tbl-stack">
+                <div class="tbl-card tbl-stack tbl-grid tbl-events">
                     <div class="tbl-head">
-                        <div class="tbl-cell" style="flex:3">ACARA</div>
-                        <div class="tbl-cell" style="flex:1.2">TANGGAL</div>
-                        <div class="tbl-cell" style="flex:1.2">PENDAFTAR</div>
-                        <div class="tbl-cell" style="flex:1.5">STATUS</div>
-                        <div class="tbl-cell tbl-right" style="flex:1.6">TINDAKAN</div>
+                        <div class="tbl-cell">ACARA</div>
+                        <div class="tbl-cell">TANGGAL</div>
+                        <div class="tbl-cell">PENDAFTAR</div>
+                        <div class="tbl-cell">STATUS</div>
+                        <div class="tbl-cell tbl-right">TINDAKAN</div>
                     </div>
 
-                    <?php foreach ($events as $ev): ?>
+                    <?php foreach ($events as $ev):
+                        $terdaftar = (int) $ev['total_pendaftar'];
+                        $kuota = max(0, (int) $ev['kuota']);
+                        $persen = $kuota > 0 ? min(100, (int) round($terdaftar / $kuota * 100)) : 0;
+                        $lokasi = trim(($ev['nama_tempat'] ?? '') . ', ' . ($ev['kota'] ?? ''), ', ');
+                    ?>
                         <div class="tbl-row">
-                            <div class="tbl-cell" style="flex:3;min-width:0">
-                                <a href="<?= EO::url('ringkasan', $ev['id']) ?>" style="color:inherit;text-decoration:none"><b><?= EO::e($ev['judul_event']) ?></b></a>
-                                <div class="cell-sub"><?= EO::e($ev['nama_tempat']) ?>, <?= EO::e($ev['kota']) ?></div>
+                            <div class="tbl-cell">
+                                <a href="<?= EO::url('ringkasan', $ev['id']) ?>" class="ev-title" title="<?= EO::e($ev['judul_event']) ?>"><?= EO::e($ev['judul_event']) ?></a>
+                                <div class="cell-sub" title="<?= EO::e($lokasi) ?>"><?= EO::e($lokasi) ?></div>
                             </div>
-                            <div class="tbl-cell" style="flex:1.2"><?= EO::e(EO::tanggal($ev['tanggal_mulai'])) ?></div>
-                            <div class="tbl-cell" style="flex:1.2"><b><?= (int) $ev['total_pendaftar'] ?></b> / <?= (int) $ev['kuota'] ?></div>
-                            <div class="tbl-cell" style="flex:1.5"><?= EO::badge(EO::eventBadge($ev['status_verifikasi'])) ?></div>
-                            <div class="tbl-cell tbl-right" style="flex:1.6">
+                            <div class="tbl-cell ev-date"><?= EO::e(EO::tanggal($ev['tanggal_mulai'])) ?></div>
+                            <div class="tbl-cell">
+                                <div class="ev-quota"><b><?= $terdaftar ?></b><span>/ <?= $kuota ?></span></div>
+                                <div class="progress ev-quota-bar" title="<?= $persen ?>% kuota terisi"><div class="progress-fill" style="width:<?= $persen ?>%;background:#4f35e0;cursor:default"></div></div>
+                            </div>
+                            <div class="tbl-cell"><?= EO::badge(EO::eventBadge($ev['status_verifikasi'])) ?></div>
+                            <div class="tbl-cell tbl-right">
                                 <?php if (in_array($ev['status_verifikasi'], ['DRAF', 'DITOLAK'], true)): ?>
                                     <a href="<?= BASE_URL ?>/event-owner/buat-acara?id=<?= EO::e($ev['id']) ?>"
                                         class="button secondary-button small-button"

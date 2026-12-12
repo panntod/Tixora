@@ -108,23 +108,23 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
 
                 <div class="cols">
                     <div style="flex:1;min-width:0">
-                        <div class="tbl-card" style="padding:8px 16px">
+                        <div class="tbl-card tbl-grid tbl-peserta" style="padding:8px 16px">
                             <div class="tbl-head">
-                                <div class="tbl-cell" style="flex:2">PESERTA</div>
-                                <div class="tbl-cell" style="flex:1">KATEGORI</div>
-                                <div class="tbl-cell" style="flex:1.4">NO. TIKET</div>
-                                <div class="tbl-cell" style="flex:.9">DAFTAR</div>
-                                <div class="tbl-cell" style="flex:1.1">STATUS</div>
-                                <div class="tbl-cell" style="flex:1.1">BAYAR</div>
+                                <div class="tbl-cell">PESERTA</div>
+                                <div class="tbl-cell">KATEGORI</div>
+                                <div class="tbl-cell">NO. TIKET</div>
+                                <div class="tbl-cell">DAFTAR</div>
+                                <div class="tbl-cell">STATUS</div>
+                                <div class="tbl-cell">BAYAR</div>
                             </div>
                             <?php foreach ($rows as $r): ?>
-                                <a href="<?= EO::e($link(['tiket' => $r['id'], 'hal' => $page > 1 ? (string) $page : ''])) ?>" class="tbl-row" style="text-decoration:none;color:inherit;<?= $selected && $selected['id'] === $r['id'] ? 'background:#f6f5ff;' : '' ?>">
-                                    <div class="tbl-cell" style="flex:2;min-width:0;overflow-wrap:anywhere"><b><?= EO::e($r['nama']) ?></b><div class="cell-sub"><?= EO::e($r['email']) ?></div></div>
-                                    <div class="tbl-cell" style="flex:1"><?= EO::e($r['jenis_tiket']) ?></div>
-                                    <div class="tbl-cell" style="flex:1.4;overflow-wrap:anywhere"><?= EO::e($r['kode_tiket']) ?></div>
-                                    <div class="tbl-cell" style="flex:.9"><?= EO::e(EO::tanggalPendek($r['waktu_daftar'])) ?></div>
-                                    <div class="tbl-cell" style="flex:1.1"><?= EO::badge(EO::ticketBadge($r['status_tiket'])) ?></div>
-                                    <div class="tbl-cell" style="flex:1.1;font-size:12px"><?= EO::e($r['status_pembayaran'] ?: '—') ?></div>
+                                <a href="<?= EO::e($link(['tiket' => $r['id'], 'hal' => $page > 1 ? (string) $page : ''])) ?>" class="tbl-row<?= $selected && $selected['id'] === $r['id'] ? ' is-selected' : '' ?>" style="text-decoration:none;color:inherit">
+                                    <div class="tbl-cell"><span class="p-name" title="<?= EO::e($r['nama']) ?>"><?= EO::e($r['nama']) ?></span><div class="cell-sub" title="<?= EO::e($r['email']) ?>"><?= EO::e($r['email']) ?></div></div>
+                                    <div class="tbl-cell"><?= EO::e($r['jenis_tiket']) ?></div>
+                                    <div class="tbl-cell p-code" title="<?= EO::e($r['kode_tiket']) ?>"><span class="p-code-text"><?= EO::e($r['kode_tiket']) ?></span></div>
+                                    <div class="tbl-cell"><?= EO::e(EO::tanggalPendek($r['waktu_daftar'])) ?></div>
+                                    <div class="tbl-cell"><?= EO::badge(EO::ticketBadge($r['status_tiket'])) ?></div>
+                                    <div class="tbl-cell p-pay"><?= EO::e($r['status_pembayaran'] ? ucfirst(strtolower(str_replace('_', ' ', (string) $r['status_pembayaran']))) : '—') ?></div>
                                 </a>
                             <?php endforeach; ?>
                             <?php if (!$rows): ?>
@@ -142,16 +142,26 @@ EO::open($db, $owner, $event, 'peserta', $subtitle, $actions, 'Peserta', 'Pesert
 
                     <div class="card" style="width:424px;flex:none;box-sizing:border-box">
                         <?php if ($selected): ?>
-                            <h2 class="card-title" style="margin-bottom:12px"><?= EO::e($selected['nama']) ?></h2>
-                            <div class="two-fields" style="margin-bottom:16px;row-gap:16px;flex-wrap:wrap">
-                                <div><div class="metric-label">TIKET</div><b style="font-size:14px"><?= EO::e($selected['jenis_tiket']) ?> · <?= EO::e($selected['kode_tiket']) ?></b></div>
-                                <div><div class="metric-label">STATUS TIKET</div><?= EO::badge(EO::ticketBadge($selected['status_tiket'])) ?></div>
-                                <div><div class="metric-label">PEMBAYARAN</div><b style="font-size:14px"><?= EO::e($selected['status_pembayaran'] ?: 'Tidak diperlukan') ?></b></div>
-                                <div><div class="metric-label">CHECK-IN</div><b style="font-size:14px"><?= !empty($selected['checked_in_at']) ? EO::e($selected['checked_in_at']) : (!empty($selected['status_kehadiran']) ? 'Hadir (waktu tidak tercatat)' : 'Belum hadir') ?></b></div>
+                            <div class="detail-head">
+                                <h2 class="card-title"><?= EO::e($selected['nama']) ?></h2>
+                                <?= EO::badge(EO::ticketBadge($selected['status_tiket'])) ?>
                             </div>
-                            <div class="two-fields" style="margin-bottom:20px;row-gap:16px;flex-wrap:wrap">
-                                <div><div class="metric-label">SUREL PESERTA</div><b style="font-size:14px"><?= EO::e($selected['email']) ?></b></div>
-                            </div>
+                            <dl class="detail-list">
+                                <div class="detail-row"><dt>SUREL</dt><dd><?= EO::e($selected['email']) ?></dd></div>
+                                <div class="detail-row"><dt>KATEGORI</dt><dd><?= EO::e($selected['jenis_tiket']) ?></dd></div>
+                                <div class="detail-row"><dt>NO. TIKET</dt><dd class="is-code"><?= EO::e($selected['kode_tiket']) ?></dd></div>
+                                <div class="detail-row"><dt>TERDAFTAR</dt><dd><?= EO::e(EO::tanggal($selected['waktu_daftar'])) ?></dd></div>
+                                <div class="detail-row"><dt>PEMBAYARAN</dt><dd<?= $selected['status_pembayaran'] ? '' : ' class="is-muted"' ?>><?= EO::e($selected['status_pembayaran'] ?: 'Tidak diperlukan') ?></dd></div>
+                                <div class="detail-row"><dt>CHECK-IN</dt>
+                                    <?php if (!empty($selected['checked_in_at'])): ?>
+                                        <dd><?= EO::e(EO::tanggalJam((string) $selected['checked_in_at'])) ?></dd>
+                                    <?php elseif (!empty($selected['status_kehadiran'])): ?>
+                                        <dd>Hadir <span class="slate" style="font-weight:500">(waktu tidak tercatat)</span></dd>
+                                    <?php else: ?>
+                                        <dd class="is-muted">Belum hadir</dd>
+                                    <?php endif; ?>
+                                </div>
+                            </dl>
                             <?php if (in_array($selected['status_tiket'], ['AKTIF', 'MENUNGGU_PEMBAYARAN'], true)): ?>
                                 <div class="help help-error" id="e-form" style="display:none;margin:0 0 8px"></div>
                                 <button type="button" id="btn-batal" class="button danger-outline-button full-width" style="cursor:pointer">Batalkan tiket</button>

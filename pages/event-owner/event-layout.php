@@ -51,6 +51,13 @@ final class EO
         return $hari ? self::HARI[(int) date('w', $t)] . ', ' . $s : $s;
     }
 
+    /** "12 Des 2026, 10.26" (tanggal + jam). */
+    public static function tanggalJam(string $ts): string
+    {
+        $t = strtotime($ts);
+        return $t === false ? '-' : self::tanggal($ts) . ', ' . date('H.i', $t);
+    }
+
     /** "24 Okt" (tanpa tahun). */
     public static function tanggalPendek(string $ts): string
     {
@@ -92,7 +99,7 @@ final class EO
     public static function ticketBadge(string $status): array
     {
         return match ($status) {
-            'AKTIF' => ['badge-success', 'Sah'],
+            'AKTIF' => ['badge-success', 'Terdaftar'],
             'SUDAH_PAKAI' => ['badge-info', 'Sudah hadir'],
             'MENUNGGU_PEMBAYARAN' => ['badge-warning', 'Menunggu pembayaran'],
             'BATAL' => ['badge-error', 'Dibatalkan'],
