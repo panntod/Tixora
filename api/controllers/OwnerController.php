@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../helpers/AuthHelper.php';
 require_once __DIR__ . '/../helpers/EventWorkflowHelper.php';
 require_once __DIR__ . '/../helpers/EventOperationsHelper.php';
+require_once __DIR__ . '/../domain/statuses/EventStatus.php';
 require_once __DIR__ . '/../helpers/EventAuditHelper.php';
 require_once __DIR__ . '/../helpers/SpatialHelper.php';
 require_once __DIR__ . '/../helpers/EventLocationHelper.php';
@@ -451,6 +452,18 @@ class OwnerController
             }
 
             AccountLifecycleHelper::lockActor($this->db,$this->ownerId,AuthHelper::ROLE_EVENT_OWNER);
+
+            // Kategori tiket hanya boleh ditambah sebelum acara terbit.
+            $statusStmt = $this->db->prepare('SELECT status_verifikasi FROM events WHERE id = :event_id');
+            $statusStmt->execute(['event_id' => $eventId]);
+            $currentStatus = EventStatus::normalize((string) $statusStmt->fetchColumn());
+            if (in_array($currentStatus, [EventStatus::PUBLISHED, EventStatus::COMPLETED, EventStatus::CANCELLED], true)) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Kategori tiket tidak dapat ditambahkan setelah acara terbit.']);
+                return;
+            }
+
             $sumStmt = $this->db->prepare('SELECT COALESCE(SUM(kuota), 0) FROM ticket_categories WHERE event_id = :event_id');
             $sumStmt->execute(['event_id' => $eventId]);
             $allocatedQuota = (int) $sumStmt->fetchColumn();
@@ -606,6 +619,116 @@ class OwnerController
             require_once __DIR__ . '/../helpers/AppLogger.php';
             AppLogger::error('event_rundown', 'create', $e, ['resource_id' => $eventId, 'actor_id' => $this->ownerId]);
             echo json_encode(['success' => false, 'message' => 'Gagal menambah rundown. Terjadi kesalahan pada server, silakan coba lagi.']);
+        }
+    }
+
+    /**
+     * 6b. Edit kegiatan rundown (PATCH /api/owner/rundown-update/{rundownId}).
+     * Boleh dilakukan juga setelah acara terbit agar PIC/jadwal bisa disesuaikan saat ada perubahan mendadak.
+     */
+    public function updateRundown(string $rundownId): void
+    {
+        $isUuid = (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $rundownId);
+        $owned = false;
+        if ($isUuid) {
+            $find = $this->db->prepare('SELECT r.event_id FROM rundowns r JOIN events e ON e.id = r.event_id
+                WHERE r.id = :id AND e.owner_id = :owner AND e.deleted_at IS NULL');
+            $find->execute(['id' => $rundownId, 'owner' => $this->ownerId]);
+            $owned = $find->fetchColumn();
+        }
+        if (!$owned) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Kegiatan rundown tidak ditemukan atau akses ditolak.']);
+            return;
+        }
+        $eventId = (string) $owned;
+
+        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+        $normalizedStart = EventOperationsHelper::normalizeTime(trim((string) ($input['waktu_mulai'] ?? '')));
+        $normalizedEnd = EventOperationsHelper::normalizeTime(trim((string) ($input['waktu_selesai'] ?? '')));
+        $judulSesi = trim((string) ($input['judul_sesi'] ?? ''));
+        $committeeId = $input['committee_id'] ?? null;
+
+        if ($normalizedStart === null || $normalizedEnd === null || !EventOperationsHelper::validTimeRange($normalizedStart, $normalizedEnd)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Waktu harus valid dalam format HH.MM dan waktu selesai harus setelah waktu mulai.']);
+            return;
+        }
+        if (!EventOperationsHelper::validText($judulSesi, 255)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Judul kegiatan wajib diisi dan maksimal 255 karakter.']);
+            return;
+        }
+
+        try {
+            $this->db->beginTransaction();
+            AccountLifecycleHelper::lockOwnedEvent($this->db, $eventId, $this->ownerId);
+
+            $statusStmt = $this->db->prepare('SELECT status_verifikasi FROM events WHERE id = :id');
+            $statusStmt->execute(['id' => $eventId]);
+            $status = EventStatus::normalize((string) $statusStmt->fetchColumn());
+            if (in_array($status, [EventStatus::COMPLETED, EventStatus::CANCELLED], true)) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Rundown tidak dapat diubah karena acara sudah selesai atau dibatalkan.']);
+                return;
+            }
+
+            $picNameSnapshot = null;
+            if (!empty($committeeId)) {
+                $pic = $this->db->prepare('SELECT nama_panitia FROM committees WHERE id = :cid AND event_id = :eid');
+                $pic->execute(['cid' => $committeeId, 'eid' => $eventId]);
+                $picNameSnapshot = $pic->fetchColumn();
+                if ($picNameSnapshot === false) {
+                    $this->db->rollBack();
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'PIC panitia tidak valid untuk acara ini.']);
+                    return;
+                }
+            }
+
+            $overlap = $this->db->prepare('SELECT 1 FROM rundowns
+                WHERE event_id = :event_id AND id <> :id AND waktu_mulai < :new_end AND waktu_selesai > :new_start LIMIT 1');
+            $overlap->execute(['event_id' => $eventId, 'id' => $rundownId, 'new_end' => $normalizedEnd, 'new_start' => $normalizedStart]);
+            if ($overlap->fetchColumn()) {
+                $this->db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Jadwal bertabrakan dengan kegiatan lain pada acara ini.']);
+                return;
+            }
+
+            $before = $this->db->prepare('SELECT judul_sesi, waktu_mulai, waktu_selesai, pic_nama_snapshot FROM rundowns WHERE id = :id FOR UPDATE');
+            $before->execute(['id' => $rundownId]);
+            $old = $before->fetch(PDO::FETCH_ASSOC) ?: [];
+
+            $this->db->prepare('UPDATE rundowns
+                SET waktu_mulai = :mulai, waktu_selesai = :selesai, judul_sesi = :judul,
+                    committee_id = :committee, pic_nama_snapshot = :pic, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND event_id = :event_id')->execute([
+                'mulai' => $normalizedStart, 'selesai' => $normalizedEnd, 'judul' => $judulSesi,
+                'committee' => empty($committeeId) ? null : $committeeId,
+                'pic' => $picNameSnapshot === null ? null : $picNameSnapshot,
+                'id' => $rundownId, 'event_id' => $eventId,
+            ]);
+            EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'rundown.update', 'rundown', $rundownId, [
+                'sebelum' => $old,
+                'sesudah' => [
+                    'judul_sesi' => $judulSesi, 'waktu_mulai' => $normalizedStart,
+                    'waktu_selesai' => $normalizedEnd, 'pic_nama' => $picNameSnapshot,
+                ],
+                'setelah_terbit' => $status === EventStatus::PUBLISHED,
+            ]);
+            $this->db->commit();
+            echo json_encode(['success' => true, 'message' => 'Kegiatan rundown berhasil diperbarui.']);
+        } catch (DomainException $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            http_response_code(500);
+            AppLogger::error('event_rundown', 'update', $e, ['resource_id' => $rundownId, 'actor_id' => $this->ownerId]);
+            echo json_encode(['success' => false, 'message' => 'Gagal memperbarui rundown. Terjadi kesalahan pada server, silakan coba lagi.']);
         }
     }
 

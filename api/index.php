@@ -109,7 +109,7 @@ $allowedMethods = [
     'owner/submit-event' => ['PATCH'], 'owner/event-detail' => ['GET'], 'owner/event-tickets' => ['GET'],
     'owner/event-rundowns' => ['GET'], 'owner/event-rab' => ['GET'], 'owner/event-committees' => ['GET'],
     'owner/event-logs' => ['GET'], 'owner/analytics' => ['GET'], 'owner/update-event' => ['PUT', 'PATCH'],
-    'owner/ticket-category' => ['POST'], 'owner/rundown' => ['POST'],
+    'owner/ticket-category' => ['POST'], 'owner/rundown' => ['POST'], 'owner/rundown-update' => ['PATCH'],
     'owner/committee' => ['POST'], 'owner/committee-update' => ['PATCH'],
     'owner/committee-delete' => ['POST', 'DELETE'], 'owner/delete-event' => ['POST', 'DELETE'],
     'owner/rab' => ['POST'], 'owner/cancel-ticket' => ['PATCH'],
@@ -189,6 +189,8 @@ switch ($endpoint) {
             $ownerController->manageTicketCategory($param);
         } elseif ($action === 'rundown' && !empty($param) && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownerController->manageRundown($param);
+        } elseif ($action === 'rundown-update' && !empty($param) && $_SERVER['REQUEST_METHOD'] === 'PATCH') {
+            $ownerController->updateRundown($param);
         } elseif ($action === 'committee' && !empty($param) && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownerController->managePanitia($param);
         } elseif ($action === 'committee-update' && !empty($param) && $_SERVER['REQUEST_METHOD'] === 'PATCH') {

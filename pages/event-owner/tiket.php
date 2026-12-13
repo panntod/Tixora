@@ -14,7 +14,11 @@ $categories = EO::categories($db, $id);
 $isPublished = in_array($event['status_verifikasi'], ['TERBIT', 'PUBLISHED'], true);
 $dialokasikan = array_sum(array_map(static fn($c) => (int) $c['kuota'], $categories));
 
-$actions = '<a href="#form-kategori" class="button primary-button" style="text-decoration:none;cursor:pointer" onclick="document.getElementById(\'f-nama\').focus()">+ Tambah kategori</a>';
+// Kategori baru hanya bisa ditambah sebelum acara terbit.
+$canAddCategory = !in_array(EventStatus::normalize((string) $event['status_verifikasi']), [EventStatus::PUBLISHED, EventStatus::COMPLETED, EventStatus::CANCELLED], true);
+$actions = $canAddCategory
+    ? '<a href="#form-kategori" class="button primary-button" style="text-decoration:none;cursor:pointer" onclick="document.getElementById(\'f-nama\').focus()">+ Tambah kategori</a>'
+    : '';
 $subtitle = '<span class="slate" style="font-size:16px">Kapasitas total ' . $stats['kuota'] . ' kursi · ' . $stats['pendaftar'] . ' terjual</span>';
 
 EO::open($db, $owner, $event, 'tiket', $subtitle, $actions, 'Tiket & kapasitas', 'Tiket');
@@ -53,13 +57,19 @@ EO::open($db, $owner, $event, 'tiket', $subtitle, $actions, 'Tiket & kapasitas',
                             </div>
                         <?php endforeach; ?>
                         <?php if (!$categories): ?>
-                            <div class="empty-note">Belum ada kategori tiket. Tambahkan lewat formulir di kanan.</div>
+                            <div class="empty-note">Belum ada kategori tiket.<?= $canAddCategory ? ' Tambahkan lewat formulir di kanan.' : '' ?></div>
                         <?php endif; ?>
                         <?php if ($categories && $dialokasikan > $stats['kuota']): ?>
                             <p class="help help-error" style="padding:12px 12px 0">Total kuota kategori (<?= $dialokasikan ?>) melebihi kapasitas acara (<?= $stats['kuota'] ?>).</p>
                         <?php endif; ?>
                     </div>
 
+                    <?php if (!$canAddCategory): ?>
+                    <div class="card" style="width:424px;flex:none;box-sizing:border-box">
+                        <h2 class="card-title">Kategori tiket dikunci</h2>
+                        <p class="help" style="margin:0">Acara sudah terbit, sehingga kategori tiket tidak bisa ditambah lagi agar tidak mengubah tiket yang sedang dijual. Kategori yang ada tetap tampil di tabel.</p>
+                    </div>
+                    <?php else: ?>
                     <div class="card" id="form-kategori" style="width:424px;flex:none;box-sizing:border-box">
                         <h2 class="card-title">Tambah kategori</h2>
                         <form id="form-tiket" class="stack gap-16" novalidate>
@@ -90,6 +100,7 @@ EO::open($db, $owner, $event, 'tiket', $subtitle, $actions, 'Tiket & kapasitas',
                             </div>
                         </form>
                     </div>
+                    <?php endif; ?>
                 </div>
 <?php
 $sisaKapasitas = max(0, $stats['kuota'] - $dialokasikan);
@@ -98,6 +109,7 @@ EO::close('<script>
     const eventId = ' . json_encode($id) . ';
     const sisaKapasitas = ' . $sisaKapasitas . ';
     const f = document.getElementById("form-tiket");
+    if (!f) return;
     const g = (i) => document.getElementById(i);
     f.addEventListener("submit", async (ev) => {
         ev.preventDefault();
