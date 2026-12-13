@@ -16,6 +16,8 @@ $dialokasikan = array_sum(array_map(static fn($c) => (int) $c['kuota'], $categor
 
 // Kategori baru hanya bisa ditambah sebelum acara terbit.
 $canAddCategory = !in_array(EventStatus::normalize((string) $event['status_verifikasi']), [EventStatus::PUBLISHED, EventStatus::COMPLETED, EventStatus::CANCELLED], true);
+// Saat menunggu tinjauan / disetujui, kapasitas acara otomatis menyesuaikan kuota kategori baru.
+$autoExpandCapacity = in_array(EventStatus::normalize((string) $event['status_verifikasi']), [EventStatus::PENDING_REVIEW, EventStatus::APPROVED], true);
 $actions = $canAddCategory
     ? '<a href="#form-kategori" class="button primary-button" style="text-decoration:none;cursor:pointer" onclick="document.getElementById(\'f-nama\').focus()">+ Tambah kategori</a>'
     : '';
@@ -87,6 +89,9 @@ EO::open($db, $owner, $event, 'tiket', $subtitle, $actions, 'Tiket & kapasitas',
                             <div>
                                 <label class="field-label" for="f-kuota">Kuota</label>
                                 <input class="input" id="f-kuota" name="kuota" type="number" min="1" style="width:100%">
+                                <?php if ($autoExpandCapacity): ?>
+                                <div class="help">Jika melebihi sisa kapasitas (<?= max(0, $stats['kuota'] - $dialokasikan) ?>), kapasitas acara otomatis ditambah.</div>
+                                <?php endif; ?>
                                 <div class="help help-error" id="e-kuota" style="display:none"></div>
                             </div>
                             <label class="check-row" style="cursor:pointer">
@@ -108,6 +113,7 @@ EO::close('<script>
 (function () {
     const eventId = ' . json_encode($id) . ';
     const sisaKapasitas = ' . $sisaKapasitas . ';
+    const autoExpand = ' . ($autoExpandCapacity ? 'true' : 'false') . ';
     const f = document.getElementById("form-tiket");
     if (!f) return;
     const g = (i) => document.getElementById(i);
@@ -123,7 +129,7 @@ EO::close('<script>
         if (!nama) fail("nama", "Nama kategori wajib diisi.");
         if (!(harga >= 0)) fail("harga", "Harga tidak boleh negatif.");
         if (!(kuota > 0)) fail("kuota", "Kuota harus lebih dari 0.");
-        else if (kuota > sisaKapasitas) fail("kuota", "Kuota melebihi sisa kapasitas acara (" + sisaKapasitas + ").");
+        else if (!autoExpand && kuota > sisaKapasitas) fail("kuota", "Kuota melebihi sisa kapasitas acara (" + sisaKapasitas + ").");
         if (!ok) return;
         g("btn-simpan").disabled = true;
         const r = await eoApi("ticket-category/" + eventId, "POST", { nama_kategori: nama, harga: harga, kuota: kuota, wajib_ktm: g("f-ktm").checked });

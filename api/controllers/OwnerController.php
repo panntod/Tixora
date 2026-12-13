@@ -468,14 +468,46 @@ class OwnerController
             $sumStmt->execute(['event_id' => $eventId]);
             $allocatedQuota = (int) $sumStmt->fetchColumn();
 
+            $capacityExpanded = false;
             if ($allocatedQuota + $kuota > (int) $eventQuota) {
-                $this->db->rollBack();
-                http_response_code(409);
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Total kuota seluruh kategori tidak boleh melebihi kuota acara. Sisa alokasi kategori: ' . max(0, (int) $eventQuota - $allocatedQuota) . '.'
-                ]);
-                return;
+                // Saat menunggu tinjauan / sudah disetujui (belum terbit), penyelenggara masih boleh
+                // menambah kategori. Kapasitas acara otomatis menyesuaikan total alokasi kategori.
+                if (in_array($currentStatus, [EventStatus::PENDING_REVIEW, EventStatus::APPROVED], true)) {
+                    $newEventQuota = $allocatedQuota + $kuota;
+                    $expand = $this->db->prepare(
+                        'UPDATE events SET kuota = :kuota, updated_at = CURRENT_TIMESTAMP WHERE id = :id AND owner_id = :owner_id'
+                    );
+                    $expand->execute(['kuota' => $newEventQuota, 'id' => $eventId, 'owner_id' => $this->ownerId]);
+                    EventAuditHelper::record($this->db, $eventId, $this->ownerId, 'event.quota_expand', 'event', $eventId, [
+                        'kuota_lama' => (int) $eventQuota,
+                        'kuota_baru' => $newEventQuota,
+                        'alasan' => 'Penambahan kategori tiket saat status ' . $currentStatus,
+                    ]);
+                    $capacityExpanded = true;
+                } else {
+                    $this->db->rollBack();
+                    http_response_code(409);
+                    echo json_encode([
+                        'success' => false,
+                        'message' => 'Total kuota seluruh kategori tidak boleh melebihi kuota acara. Sisa alokasi kategori: ' . max(0, (int) $eventQuota - $allocatedQuota) . '.'
+                    ]);
+                    return;
+                }
+            }
+
+            // Jadwal penjualan kosong -> otomatis mengikuti jadwal kategori sebelumnya.
+            if (($mulaiJual === null || $mulaiJual === '') && ($berakhir === null || $berakhir === '')) {
+                $prevStmt = $this->db->prepare(
+                    'SELECT mulai_dijual, berakhir_dijual FROM ticket_categories
+                     WHERE event_id = :event_id AND (mulai_dijual IS NOT NULL OR berakhir_dijual IS NOT NULL)
+                     ORDER BY created_at DESC LIMIT 1'
+                );
+                $prevStmt->execute(['event_id' => $eventId]);
+                $prev = $prevStmt->fetch(PDO::FETCH_ASSOC);
+                if ($prev) {
+                    $mulaiJual = $prev['mulai_dijual'];
+                    $berakhir = $prev['berakhir_dijual'];
+                }
             }
 
             $stmt = $this->db->prepare("
@@ -504,7 +536,12 @@ class OwnerController
 
             $this->db->commit();
             http_response_code(201);
-            echo json_encode(['success' => true, 'message' => 'Kategori tiket berhasil ditambahkan.']);
+            echo json_encode([
+                'success' => true,
+                'message' => $capacityExpanded
+                    ? 'Kategori tiket berhasil ditambahkan. Kapasitas acara disesuaikan menjadi ' . ($allocatedQuota + $kuota) . ' kursi.'
+                    : 'Kategori tiket berhasil ditambahkan.',
+            ]);
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
